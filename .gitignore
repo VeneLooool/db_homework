@@ -1,0 +1,12 @@
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.log
+*.tmp
+.env
+*.dump
+*.backup
+pgdata/
+clickhouse_data/
+~$*
