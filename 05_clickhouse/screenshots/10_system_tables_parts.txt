@@ -1,0 +1,39 @@
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT database, name, engine
+FROM system.tables
+WHERE database = 'analytics'
+ORDER BY name;
+SQL
+   ┌─database──┬─name────────────────┬─engine─────────────┐
+1. │ analytics │ fact_orders         │ ReplacingMergeTree │
+2. │ analytics │ mart_daily_category │ ReplacingMergeTree │
+3. │ analytics │ pg_orders           │ PostgreSQL         │
+4. │ analytics │ pg_products         │ PostgreSQL         │
+   └───────────┴─────────────────────┴────────────────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT table,
+       sum(rows) AS rows_in_parts,
+       count()   AS parts
+FROM system.parts
+WHERE database = 'analytics' AND active
+GROUP BY table
+ORDER BY table;
+SQL
+   ┌─table───────────────┬─rows_in_parts─┬─parts─┐
+1. │ fact_orders         │            26 │     3 │
+2. │ mart_daily_category │            23 │     3 │
+   └─────────────────────┴───────────────┴───────┘
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT table, partition, name, rows
+FROM system.parts
+WHERE database = 'analytics' AND active
+ORDER BY table, name;
+SQL
+   ┌─table───────────────┬─partition─┬─name─────────┬─rows─┐
+1. │ fact_orders         │ 202601    │ 202601_1_1_0 │    8 │
+2. │ fact_orders         │ 202601    │ 202601_2_2_0 │    9 │
+3. │ fact_orders         │ 202601    │ 202601_3_3_0 │    9 │
+4. │ mart_daily_category │ 202601    │ 202601_1_1_0 │    7 │
+5. │ mart_daily_category │ 202601    │ 202601_2_2_0 │    8 │
+6. │ mart_daily_category │ 202601    │ 202601_3_3_0 │    8 │
+   └─────────────────────┴───────────┴──────────────┴──────┘

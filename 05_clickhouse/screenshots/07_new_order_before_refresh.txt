@@ -1,0 +1,25 @@
+$ docker-compose exec -T postgres psql -U postgres -d shop <<'SQL'
+INSERT INTO app.orders VALUES
+    (1009, 1, 5, 2, 5500.00, '2026-01-16 18:00', 'paid');
+SQL
+INSERT 0 1
+$ docker-compose exec -T clickhouse clickhouse-client --query "SELECT count() FROM analytics.pg_orders;"
+9
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT (SELECT count() FROM analytics.fact_orders FINAL) AS fact_rows,
+       sum(orders_cnt) AS mart_orders,
+       sum(items_sold) AS mart_items,
+       sum(revenue)    AS mart_revenue
+FROM analytics.mart_daily_category FINAL;
+SQL
+   ┌─fact_rows─┬─mart_orders─┬─mart_items─┬─mart_revenue─┐
+1. │         8 │           7 │         10 │    244000.00 │
+   └───────────┴─────────────┴────────────┴──────────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT count() AS rows_for_2026_01_16
+FROM analytics.mart_daily_category FINAL
+WHERE order_date = '2026-01-16';
+SQL
+   ┌─rows_for_2026_01_16─┐
+1. │                   0 │
+   └─────────────────────┘

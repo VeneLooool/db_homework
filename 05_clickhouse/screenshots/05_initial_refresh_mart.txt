@@ -1,0 +1,37 @@
+$ docker-compose exec -T clickhouse clickhouse-client --multiquery < clickhouse/02_refresh.sql
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT count() AS fact_rows,
+       countIf(status = 'paid') AS paid_rows
+FROM analytics.fact_orders FINAL;
+SQL
+   ┌─fact_rows─┬─paid_rows─┐
+1. │         8 │         7 │
+   └───────────┴───────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT order_date, category, orders_cnt, items_sold, revenue
+FROM analytics.mart_daily_category FINAL
+ORDER BY order_date, category;
+SQL
+   ┌─order_date─┬─category──┬─orders_cnt─┬─items_sold─┬──revenue─┐
+1. │ 2026-01-10 │ Ноутбуки  │          1 │          1 │ 90000.00 │
+2. │ 2026-01-10 │ Периферия │          1 │          2 │  5000.00 │
+3. │ 2026-01-11 │ Периферия │          1 │          1 │  7500.00 │
+4. │ 2026-01-12 │ Мониторы  │          1 │          2 │ 36000.00 │
+5. │ 2026-01-13 │ Периферия │          1 │          1 │  2500.00 │
+6. │ 2026-01-14 │ Ноутбуки  │          1 │          1 │ 89000.00 │
+7. │ 2026-01-15 │ Периферия │          1 │          2 │ 14000.00 │
+   └────────────┴───────────┴────────────┴────────────┴──────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT category,
+       sum(orders_cnt) AS orders_cnt,
+       sum(items_sold) AS items_sold,
+       sum(revenue)    AS revenue
+FROM analytics.mart_daily_category FINAL
+GROUP BY category
+ORDER BY category;
+SQL
+   ┌─category──┬─orders_cnt─┬─items_sold─┬───revenue─┐
+1. │ Мониторы  │          1 │          2 │  36000.00 │
+2. │ Ноутбуки  │          2 │          2 │ 179000.00 │
+3. │ Периферия │          4 │          6 │  29000.00 │
+   └───────────┴────────────┴────────────┴───────────┘

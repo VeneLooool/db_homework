@@ -1,0 +1,22 @@
+$ docker-compose exec -T clickhouse clickhouse-client --multiquery <<'SQL'
+CREATE TABLE analytics.pg_orders_bad (order_id Int32)
+ENGINE = PostgreSQL('postgres:5432', 'shop', 'orders', 'clickhouse_reader', 'wrong_pass', 'app');
+SELECT count() FROM analytics.pg_orders_bad;
+SQL
+Received exception from server (version 24.8.14):
+Code: 614. DB::Exception: Received from localhost:9000. DB::Exception: Try 2. Connection to `postgres:5432` failed with error: connection to server at "postgres" (172.21.0.2), port 5432 failed: FATAL:  password authentication failed for user "clickhouse_reader"
+
+. (POSTGRESQL_CONNECTION_FAILURE)
+(query: SELECT count() FROM analytics.pg_orders_bad;)
+$ docker-compose exec -T clickhouse clickhouse-client --query "DROP TABLE analytics.pg_orders_bad"
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT 'without FINAL' AS mode, sum(orders_cnt) AS orders_cnt, sum(revenue) AS revenue
+FROM analytics.mart_daily_category
+UNION ALL
+SELECT 'with FINAL', sum(orders_cnt), sum(revenue)
+FROM analytics.mart_daily_category FINAL;
+SQL
+   ┌─mode──────────┬─orders_cnt─┬───revenue─┐
+1. │ without FINAL │         23 │ 754000.00 │
+2. │ with FINAL    │          8 │ 255000.00 │
+   └───────────────┴────────────┴───────────┘

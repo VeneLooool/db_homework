@@ -1,0 +1,12 @@
+$ docker-compose ps --format "table {{.Name}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"
+NAME                IMAGE                               STATUS                    PORTS
+ch-lab-clickhouse   clickhouse/clickhouse-server:24.8   Up 10 seconds (healthy)   0.0.0.0:8123->8123/tcp, [::]:8123->8123/tcp, 9009/tcp, 0.0.0.0:19000->9000/tcp, [::]:19000->9000/tcp
+ch-lab-postgres     postgres:16                         Up 16 seconds (healthy)   0.0.0.0:5435->5432/tcp, [::]:5435->5432/tcp
+$ docker-compose logs --tail=3 postgres
+ch-lab-postgres  | 2026-12-22 17:06:57.241 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+ch-lab-postgres  | 2026-12-22 17:06:57.243 UTC [65] LOG:  database system was shut down at 2026-12-22 17:06:57 UTC
+ch-lab-postgres  | 2026-12-22 17:06:57.245 UTC [1] LOG:  database system is ready to accept connections
+$ docker-compose logs --tail=3 clickhouse
+ch-lab-clickhouse  | Merging configuration file '/etc/clickhouse-server/config.d/docker_related_config.xml'.
+ch-lab-clickhouse  | Logging trace to /var/log/clickhouse-server/clickhouse-server.log
+ch-lab-clickhouse  | Logging errors to /var/log/clickhouse-server/clickhouse-server.err.log

@@ -1,0 +1,16 @@
+$ docker-compose exec -T postgres psql -U postgres -d shop <<'SQL'
+SELECT status,
+       count(*)                   AS orders_cnt,
+       sum(quantity)              AS items_sold,
+       sum(quantity * unit_price) AS revenue
+FROM app.orders
+GROUP BY status
+ORDER BY status;
+SQL
+  status   | orders_cnt | items_sold |  revenue  
+-----------+------------+------------+-----------
+ cancelled |          1 |          1 |   6000.00
+ paid      |          7 |         10 | 244000.00
+(2 rows)
+$ docker-compose exec -T clickhouse clickhouse-client --query "SELECT version(), currentDatabase();"
+24.8.14.39	default

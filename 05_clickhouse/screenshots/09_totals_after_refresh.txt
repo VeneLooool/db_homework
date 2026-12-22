@@ -1,0 +1,34 @@
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT category,
+       sum(orders_cnt) AS orders_cnt,
+       sum(items_sold) AS items_sold,
+       sum(revenue)    AS revenue
+FROM analytics.mart_daily_category FINAL
+GROUP BY category
+ORDER BY category;
+SQL
+   ┌─category──┬─orders_cnt─┬─items_sold─┬───revenue─┐
+1. │ Мониторы  │          1 │          2 │  36000.00 │
+2. │ Ноутбуки  │          2 │          2 │ 179000.00 │
+3. │ Периферия │          5 │          8 │  40000.00 │
+   └───────────┴────────────┴────────────┴───────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT sum(orders_cnt) AS orders_cnt,
+       sum(items_sold) AS items_sold,
+       sum(revenue)    AS revenue
+FROM analytics.mart_daily_category FINAL;
+SQL
+   ┌─orders_cnt─┬─items_sold─┬───revenue─┐
+1. │          8 │         12 │ 255000.00 │
+   └────────────┴────────────┴───────────┘
+$ docker-compose exec -T postgres psql -U postgres -d shop <<'SQL'
+SELECT count(*)                   AS orders_cnt,
+       sum(quantity)              AS items_sold,
+       sum(quantity * unit_price) AS revenue
+FROM app.orders
+WHERE status = 'paid';
+SQL
+ orders_cnt | items_sold |  revenue  
+------------+------------+-----------
+          8 |         12 | 255000.00
+(1 row)

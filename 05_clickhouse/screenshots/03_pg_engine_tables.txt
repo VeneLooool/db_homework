@@ -1,0 +1,51 @@
+$ awk '/analytics.fact_orders/{exit} {print}' clickhouse/01_engine_and_mart.sql \
+  | docker-compose exec -T clickhouse clickhouse-client --multiquery
+$ docker-compose exec -T clickhouse clickhouse-client --format TSVRaw --query "SHOW CREATE TABLE analytics.pg_products"
+CREATE TABLE analytics.pg_products
+(
+    `product_id` Int32,
+    `product_name` String,
+    `category` String,
+    `list_price` Decimal(12, 2)
+)
+ENGINE = PostgreSQL('postgres:5432', 'shop', 'products', 'clickhouse_reader', '[HIDDEN]', 'app')
+$ docker-compose exec -T clickhouse clickhouse-client --format TSVRaw --query "SHOW CREATE TABLE analytics.pg_orders"
+CREATE TABLE analytics.pg_orders
+(
+    `order_id` Int32,
+    `customer_id` Int32,
+    `product_id` Int32,
+    `quantity` Int32,
+    `unit_price` Decimal(12, 2),
+    `ordered_at` DateTime,
+    `status` String
+)
+ENGINE = PostgreSQL('postgres:5432', 'shop', 'orders', 'clickhouse_reader', '[HIDDEN]', 'app')
+$ docker-compose exec -T clickhouse clickhouse-client --query "SELECT count() FROM analytics.pg_orders;"
+8
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT * FROM analytics.pg_products ORDER BY product_id;
+SQL
+   ┌─product_id─┬─product_name────────────┬─category──┬─list_price─┐
+1. │          1 │ Ноутбук Альфа           │ Ноутбуки  │   90000.00 │
+2. │          2 │ Мышь беспроводная       │ Периферия │    2500.00 │
+3. │          3 │ Клавиатура механическая │ Периферия │    7500.00 │
+4. │          4 │ Монитор 24 дюйма        │ Мониторы  │   18000.00 │
+5. │          5 │ Гарнитура офисная       │ Периферия │    6000.00 │
+   └────────────┴─────────────────────────┴───────────┴────────────┘
+$ docker-compose exec -T clickhouse clickhouse-client --output_format_decimal_trailing_zeros=1 --format PrettyCompactMonoBlock <<'SQL'
+SELECT o.order_id, p.category, o.quantity, o.unit_price, o.status
+FROM analytics.pg_orders AS o
+JOIN analytics.pg_products AS p ON o.product_id = p.product_id
+ORDER BY o.order_id;
+SQL
+   ┌─order_id─┬─category──┬─quantity─┬─unit_price─┬─status────┐
+1. │     1001 │ Ноутбуки  │        1 │   90000.00 │ paid      │
+2. │     1002 │ Периферия │        2 │    2500.00 │ paid      │
+3. │     1003 │ Периферия │        1 │    7500.00 │ paid      │
+4. │     1004 │ Мониторы  │        2 │   18000.00 │ paid      │
+5. │     1005 │ Периферия │        1 │    6000.00 │ cancelled │
+6. │     1006 │ Периферия │        1 │    2500.00 │ paid      │
+7. │     1007 │ Ноутбуки  │        1 │   89000.00 │ paid      │
+8. │     1008 │ Периферия │        2 │    7000.00 │ paid      │
+   └──────────┴───────────┴──────────┴────────────┴───────────┘

@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Лабораторная работа 5. Витрина в ClickHouse через PostgreSQL Engine</title>
+<link rel="stylesheet" href="../tools/report.css">
+</head>
+<body>
+
+<div class="title-page">
+  <div class="top">
+    <p style="text-align:center">Учебный практикум<br>Базы данных и SQL</p>
+  </div>
+  <div class="mid">
+    <h1>Лабораторная работа 5</h1>
+    <p>Витрина в ClickHouse через PostgreSQL Engine</p>
+    <p style="font-size:12pt">Отчёт о выполнении</p>
+  </div>
+  <div class="who">
+    <p>Выполнил: Громов Тимофей</p>
+    <p>Группа: ________</p>
+    <p>Вариант: 1</p>
+  </div>
+  <div class="bottom">
+    <p style="text-align:center">22.12.2026</p>
+  </div>
+</div>
+
+<h2>1. Цель и задачи</h2>
+<p>Цель работы: подключить ClickHouse к таблицам PostgreSQL через движок PostgreSQL, перенести заказы в локальную таблицу фактов и построить на ней витрину продаж по дням и категориям. Витрина должна совпадать с источником и обновляться повторяемой командой, без ручного исправления данных.</p>
+<p>Что нужно было сделать:</p>
+<ul>
+  <li>поднять PostgreSQL 16 и ClickHouse 24.8 в одном compose-проекте;</li>
+  <li>создать в PostgreSQL схему интернет-магазина и отдельного пользователя только для чтения;</li>
+  <li>описать в ClickHouse таблицы <code>pg_products</code> и <code>pg_orders</code> с движком PostgreSQL;</li>
+  <li>создать локальный факт <code>fact_orders</code> и витрину <code>mart_daily_category</code> на ReplacingMergeTree;</li>
+  <li>выполнить первичную загрузку, не допуская отменённые заказы в показатели;</li>
+  <li>добавить заказ в PostgreSQL, обновить факт и витрину и показать, что до обновления витрина не меняется;</li>
+  <li>сверить число заказов, единиц товара и выручку между PostgreSQL и ClickHouse до и после обновления.</li>
+</ul>
+
+<h2>2. Среда выполнения</h2>
+<table>
+  <tr><th>Компонент</th><th>Значение</th></tr>
+  <tr><td>ОС хоста</td><td>macOS 26.2, Apple Silicon (arm64)</td></tr>
+  <tr><td>Docker</td><td>Docker Engine 29.2.1 в виртуальной машине colima (aarch64, 2 CPU, 2 GiB RAM), клиент 29.3.1</td></tr>
+  <tr><td>Docker Compose</td><td>5.1.1, отдельный бинарник <code>docker-compose</code> (плагин <code>docker compose</code> на этой машине не установлен, поэтому все команды записаны через <code>docker-compose</code>)</td></tr>
+  <tr><td>PostgreSQL</td><td>образ <code>postgres:16</code>, фактическая версия 16.16, arm64</td></tr>
+  <tr><td>ClickHouse</td><td>образ <code>clickhouse/clickhouse-server:24.8</code>, фактическая версия 24.8.14.39, arm64</td></tr>
+</table>
+
+<h2>3. Архитектура и потоки данных</h2>
+<p>Данные идут в одну сторону: из операционных таблиц PostgreSQL в ClickHouse. Таблицы с движком PostgreSQL ничего не хранят, это окно в источник. Локальные копии появляются только в момент refresh, когда выполняется <code>clickhouse/02_refresh.sql</code>.</p>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="250" viewBox="0 0 640 250" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <defs><marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker></defs>
+  <rect x="10" y="10" width="190" height="230" fill="#eef3fb" stroke="#557"/>
+  <text x="105" y="30" text-anchor="middle" font-weight="bold">PostgreSQL: shop</text>
+  <text x="105" y="46" text-anchor="middle">контейнер ch-lab-postgres</text>
+  <rect x="30" y="70" width="150" height="30" fill="#fff" stroke="#557"/><text x="105" y="90" text-anchor="middle">app.customers</text>
+  <rect x="30" y="115" width="150" height="30" fill="#fff" stroke="#557"/><text x="105" y="135" text-anchor="middle">app.products</text>
+  <rect x="30" y="160" width="150" height="30" fill="#fff" stroke="#557"/><text x="105" y="180" text-anchor="middle">app.orders</text>
+  <text x="105" y="222" text-anchor="middle" font-size="11">порт хоста 5435</text>
+  <rect x="230" y="10" width="400" height="230" fill="#fbf6ea" stroke="#875"/>
+  <text x="430" y="30" text-anchor="middle" font-weight="bold">ClickHouse: analytics</text>
+  <text x="430" y="46" text-anchor="middle">контейнер ch-lab-clickhouse</text>
+  <rect x="250" y="105" width="130" height="30" fill="#fff" stroke="#875"/><text x="315" y="125" text-anchor="middle">pg_products</text>
+  <rect x="250" y="150" width="130" height="30" fill="#fff" stroke="#875"/><text x="315" y="170" text-anchor="middle">pg_orders</text>
+  <text x="315" y="96" text-anchor="middle" font-size="11">ENGINE = PostgreSQL</text>
+  <rect x="410" y="128" width="95" height="30" fill="#fff" stroke="#875"/><text x="457" y="148" text-anchor="middle">fact_orders</text>
+  <rect x="520" y="128" width="100" height="30" fill="#fff" stroke="#875"/><text x="570" y="148" text-anchor="middle" font-size="11">mart_daily_category</text>
+  <text x="515" y="190" text-anchor="middle" font-size="11">ReplacingMergeTree(loaded_at)</text>
+  <text x="430" y="222" text-anchor="middle" font-size="11">порты хоста 8123 (HTTP) и 19000 (native)</text>
+  <line x1="180" y1="130" x2="248" y2="120" stroke="#333" marker-end="url(#a)"/>
+  <line x1="180" y1="175" x2="248" y2="165" stroke="#333" marker-end="url(#a)"/>
+  <line x1="380" y1="120" x2="408" y2="138" stroke="#333" marker-end="url(#a)"/>
+  <line x1="380" y1="165" x2="408" y2="148" stroke="#333" marker-end="url(#a)"/>
+  <line x1="505" y1="143" x2="518" y2="143" stroke="#333" marker-end="url(#a)"/>
+  <text x="214" y="112" text-anchor="middle" font-size="10">SELECT</text>
+  <text x="457" y="118" text-anchor="middle" font-size="10">INSERT 1</text>
+  <text x="570" y="118" text-anchor="middle" font-size="10">INSERT 2</text>
+</svg>
+<figcaption>Схема потоков данных. INSERT 1 и INSERT 2 это два запроса из 02_refresh.sql, выполняются строго по порядку.</figcaption>
+</figure>
+<table>
+  <tr><th>Слой</th><th>Объект</th><th>Где лежат данные</th><th>Назначение</th></tr>
+  <tr><td>Источник</td><td><code>shop.app.customers</code>, <code>products</code>, <code>orders</code></td><td>PostgreSQL</td><td>Операционные данные магазина</td></tr>
+  <tr><td>Интеграция</td><td><code>analytics.pg_products</code>, <code>analytics.pg_orders</code></td><td>Нигде, каждый SELECT идёт в PostgreSQL</td><td>Удалённое чтение источника</td></tr>
+  <tr><td>Факт</td><td><code>analytics.fact_orders</code></td><td>ClickHouse, MergeTree-парты</td><td>Заказ с категорией и выручкой, ключ <code>order_id</code></td></tr>
+  <tr><td>Витрина</td><td><code>analytics.mart_daily_category</code></td><td>ClickHouse, MergeTree-парты</td><td>Заказы, единицы и выручка по дате и категории, только paid</td></tr>
+</table>
+
+<h2>4. Исходная модель PostgreSQL</h2>
+<p>Модель учебная и намеренно упрощённая: в каждом заказе ровно один товар, поэтому заказ и позиция совпадают. Цена продажи <code>unit_price</code> хранится в заказе отдельно от цены каталога <code>list_price</code>. У трёх заказов они различаются: 1007 продан за 89000.00 при цене каталога 90000.00, 1008 за 7000.00 при 7500.00, добавленный позже 1009 за 5500.00 при 6000.00. Статус бывает только <code>paid</code> или <code>cancelled</code>, это проверяет <code>chk_orders_status</code>.</p>
+<p>Для ClickHouse создан пользователь <code>clickhouse_reader</code> с правами CONNECT на базу, USAGE на схему <code>app</code> и SELECT на её таблицы, включая будущие (через ALTER DEFAULT PRIVILEGES). Писать в источник он не может, поэтому ошибка в запросе ClickHouse не испортит операционные данные.</p>
+<p>Контрольные значения источника до начала работы с ClickHouse: paid 7 заказов, 10 единиц, 244000.00; cancelled 1 заказ, 1 единица, 6000.00.</p>
+
+<h2>5. Конфигурация</h2>
+<p>Файл <code>compose.yaml</code> взят из методических указаний с одним изменением. Порт 9000 на хосте уже занят контейнером другого проекта (MinIO), поэтому native-порт ClickHouse проброшен как <code>"19000:9000"</code>. По правилам методички меняется только левая часть, внутри сети Compose ClickHouse по-прежнему слушает 9000, а к PostgreSQL обращается по адресу <code>postgres:5432</code>. Все команды выполняются через <code>clickhouse-client</code> внутри контейнера, так что на ход работы замена порта не влияет.</p>
+<pre class="long">services:
+  postgres:
+    image: postgres:16
+    container_name: ch-lab-postgres
+    environment:
+      POSTGRES_DB: shop
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres_pass
+    ports:
+      - "5435:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d shop"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    container_name: ch-lab-clickhouse
+    ports:
+      - "8123:8123"
+      - "19000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+
+volumes:
+  postgres_data:
+  clickhouse_data:</pre>
+<p>Команды в отчёте отличаются от методички ещё в двух мелочах. Там, где SQL подаётся через stdin, используется <code>docker-compose exec -T</code>: без флага <code>-T</code> Compose пытается выделить TTY и не принимает heredoc. Для чтения в ClickHouse добавлена настройка <code>--output_format_decimal_trailing_zeros=1</code>, иначе Decimal выводится как 244000 вместо 244000.00 и сверять с PostgreSQL неудобно.</p>
+
+<h2 class="pb">6. Ход работы</h2>
+
+<h3>6.1. Запуск стенда и проверка источника</h3>
+<pre>docker-compose up -d
+docker-compose ps
+docker-compose logs --tail=50 postgres
+docker-compose logs --tail=50 clickhouse</pre>
+<p>ClickHouse стартует только после того, как healthcheck PostgreSQL перешёл в healthy (<code>depends_on: condition: service_healthy</code>). Скрипт <code>postgres-init/01_init.sql</code> выполнился при первой инициализации пустого тома.</p>
+<figure>
+  <img src="screenshots/01_compose_ps.png" alt="docker-compose ps">
+  <figcaption>Рисунок 1. Состояние контейнеров после запуска
+    <span class="proves">Доказывает: оба сервиса запущены и healthy, проброшены порты 5435, 8123 и 19000.</span></figcaption>
+</figure>
+<figure>
+  <img src="screenshots/02_pg_source_aggregates.png" alt="агрегаты источника">
+  <figcaption>Рисунок 2. Агрегаты PostgreSQL по статусам и версия ClickHouse
+    <span class="proves">Доказывает: в источнике paid 7 / 10 / 244000.00 и cancelled 1 / 1 / 6000.00, ClickHouse 24.8.14.39 отвечает на запросы.</span></figcaption>
+</figure>
+
+<h3>6.2. Таблицы с движком PostgreSQL</h3>
+<p>Определения <code>pg_products</code> и <code>pg_orders</code> лежат в первой части <code>clickhouse/01_engine_and_mart.sql</code>. Файл выполнялся двумя блоками, чтобы на рисунках 3 и 4 создание интеграционного и локального слоёв было видно отдельно. Блоки отрезаются <code>awk</code> по строке с <code>analytics.fact_orders</code>. Все команды файла написаны с <code>IF NOT EXISTS</code>, поэтому его можно запускать и целиком, и повторно.</p>
+<pre>awk '/analytics.fact_orders/{exit} {print}' clickhouse/01_engine_and_mart.sql \
+  | docker-compose exec -T clickhouse clickhouse-client --multiquery</pre>
+<pre>CREATE DATABASE IF NOT EXISTS analytics;
+
+CREATE TABLE IF NOT EXISTS analytics.pg_products
+(
+    product_id   Int32,
+    product_name String,
+    category     String,
+    list_price   Decimal(12, 2)
+)
+ENGINE = PostgreSQL(
+    'postgres:5432',
+    'shop',
+    'products',
+    'clickhouse_reader',
+    'clickhouse_pass',
+    'app'
+);
+
+CREATE TABLE IF NOT EXISTS analytics.pg_orders
+(
+    order_id    Int32,
+    customer_id Int32,
+    product_id  Int32,
+    quantity    Int32,
+    unit_price  Decimal(12, 2),
+    ordered_at  DateTime,
+    status      String
+)
+ENGINE = PostgreSQL(
+    'postgres:5432',
+    'shop',
+    'orders',
+    'clickhouse_reader',
+    'clickhouse_pass',
+    'app'
+);</pre>
+<p>Последний аргумент <code>'app'</code> это схема в PostgreSQL. Адрес <code>postgres:5432</code> это имя сервиса в сети Compose, а не порт хоста.</p>
+<p>Проверочные запросы выполняются прямо против PostgreSQL через Engine:</p>
+<pre>SELECT count() FROM analytics.pg_orders;
+SELECT * FROM analytics.pg_products ORDER BY product_id;
+SELECT o.order_id, p.category, o.quantity, o.unit_price, o.status
+FROM analytics.pg_orders AS o
+JOIN analytics.pg_products AS p ON o.product_id = p.product_id
+ORDER BY o.order_id;</pre>
+<figure>
+  <img src="screenshots/03_pg_engine_tables.png" alt="PostgreSQL Engine">
+  <figcaption>Рисунок 3. Определения pg_products и pg_orders и чтение через PostgreSQL Engine
+    <span class="proves">Доказывает: таблицы созданы с ENGINE = PostgreSQL (пароль ClickHouse скрывает как [HIDDEN]), ClickHouse видит 8 заказов, 5 товаров и соединяет их по product_id.</span></figcaption>
+</figure>
+
+<h3>6.3. Локальный факт и витрина</h3>
+<pre>awk '/analytics.fact_orders/{f=1} f' clickhouse/01_engine_and_mart.sql \
+  | docker-compose exec -T clickhouse clickhouse-client --multiquery</pre>
+<pre>CREATE TABLE IF NOT EXISTS analytics.fact_orders
+(
+    order_id    Int32,
+    customer_id Int32,
+    product_id  Int32,
+    category    String,
+    quantity    Int32,
+    revenue     Decimal(18, 2),
+    ordered_at  DateTime,
+    status      String,
+    loaded_at   DateTime64(6)
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+PARTITION BY toYYYYMM(ordered_at)
+ORDER BY order_id;
+
+CREATE TABLE IF NOT EXISTS analytics.mart_daily_category
+(
+    order_date Date,
+    category   String,
+    orders_cnt UInt64,
+    items_sold UInt64,
+    revenue    Decimal(18, 2),
+    loaded_at  DateTime64(6)
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+PARTITION BY toYYYYMM(order_date)
+ORDER BY (order_date, category);</pre>
+<p>В факте ключ замены <code>order_id</code>: одна логическая строка на заказ, при повторной загрузке побеждает версия с большим <code>loaded_at</code>. В витрине ключ это пара <code>(order_date, category)</code>. Выручка в факте сразу считается как <code>quantity × unit_price</code> с приведением к Decimal(18, 2), чтобы сумма по большому числу строк не упёрлась в точность Decimal(12, 2).</p>
+<figure>
+  <img src="screenshots/04_fact_and_mart_tables.png" alt="fact и mart">
+  <figcaption>Рисунок 4. Создание fact_orders и mart_daily_category
+    <span class="proves">Доказывает: обе таблицы созданы на ReplacingMergeTree(loaded_at) с нужными ключами сортировки и партиционирования и пока пусты (total_rows = 0).</span></figcaption>
+</figure>
+
+<h3>6.4. Первичная загрузка</h3>
+<p>Refresh состоит из двух INSERT в файле <code>clickhouse/02_refresh.sql</code>. Порядок важен: сначала факт читает свежие данные из PostgreSQL, потом витрина агрегирует последние версии строк факта (<code>FROM analytics.fact_orders FINAL</code>). Фильтр <code>WHERE status = 'paid'</code> стоит в витрине, а не в факте, поэтому отменённые заказы остаются в факте и доступны для другой аналитики.</p>
+<pre>INSERT INTO analytics.fact_orders
+    (order_id, customer_id, product_id, category,
+     quantity, revenue, ordered_at, status, loaded_at)
+SELECT
+    o.order_id,
+    o.customer_id,
+    o.product_id,
+    p.category,
+    o.quantity,
+    CAST(o.quantity * o.unit_price AS Decimal(18, 2)) AS revenue,
+    o.ordered_at,
+    o.status,
+    now64(6) AS loaded_at
+FROM analytics.pg_orders AS o
+INNER JOIN analytics.pg_products AS p
+    ON o.product_id = p.product_id;
+
+INSERT INTO analytics.mart_daily_category
+    (order_date, category, orders_cnt, items_sold, revenue, loaded_at)
+SELECT
+    toDate(ordered_at) AS order_date,
+    category,
+    uniqExact(order_id) AS orders_cnt,
+    toUInt64(sum(quantity)) AS items_sold,
+    CAST(sum(revenue) AS Decimal(18, 2)) AS revenue,
+    now64(6) AS loaded_at
+FROM analytics.fact_orders FINAL
+WHERE status = 'paid'
+GROUP BY order_date, category;</pre>
+<pre>docker-compose exec -T clickhouse clickhouse-client --multiquery &lt; clickhouse/02_refresh.sql</pre>
+<figure>
+  <img src="screenshots/05_initial_refresh_mart.png" alt="первичная витрина">
+  <figcaption>Рисунок 5. Первичная загрузка и содержимое витрины по датам и категориям
+    <span class="proves">Доказывает: в факте 8 строк, из них 7 paid; в витрине 7 строк, отменённый заказ 1005 (2026-01-12, Периферия) в неё не попал; итоги по категориям 1/2/36000.00, 2/2/179000.00, 4/6/29000.00.</span></figcaption>
+</figure>
+
+<h3>6.5. Сверка с источником</h3>
+<pre>SELECT count(*) AS orders_cnt, sum(quantity) AS items_sold,
+       sum(quantity * unit_price) AS revenue
+FROM app.orders WHERE status = 'paid';
+
+SELECT sum(orders_cnt) AS orders_cnt, sum(items_sold) AS items_sold,
+       sum(revenue) AS revenue
+FROM analytics.mart_daily_category FINAL;</pre>
+<figure>
+  <img src="screenshots/06_reconciliation_before.png" alt="сверка">
+  <figcaption>Рисунок 6. Независимая сверка PostgreSQL и витрины ClickHouse
+    <span class="proves">Доказывает: обе СУБД дают 7 заказов, 10 единиц и 244000.00, витрина полная и не содержит лишнего.</span></figcaption>
+</figure>
+
+<h3>6.6. Новый заказ и обновление витрины</h3>
+<p>В PostgreSQL добавлен оплаченный заказ 1009: две гарнитуры по 5500.00, выручка 11000.00.</p>
+<pre>INSERT INTO app.orders VALUES
+    (1009, 1, 5, 2, 5500.00, '2026-01-16 18:00', 'paid');</pre>
+<figure>
+  <img src="screenshots/07_new_order_before_refresh.png" alt="до refresh">
+  <figcaption>Рисунок 7. Заказ 1009 добавлен, refresh ещё не выполнялся
+    <span class="proves">Доказывает: pg_orders сразу показывает 9 строк, потому что каждый запрос идёт в PostgreSQL; локальные fact_orders (8 строк) и витрина (7 / 10 / 244000.00, строки за 2026-01-16 нет) остались прежними.</span></figcaption>
+</figure>
+<p>Затем повторно выполнен тот же <code>02_refresh.sql</code>.</p>
+<figure>
+  <img src="screenshots/08_refresh_new_row.png" alt="после refresh">
+  <figcaption>Рисунок 8. Повторный refresh и новая строка витрины
+    <span class="proves">Доказывает: появилась строка 2026-01-16 / Периферия с 1 заказом, 2 единицами и 11000.00; в факте 9 логических строк, из них 8 paid.</span></figcaption>
+</figure>
+<figure>
+  <img src="screenshots/09_totals_after_refresh.png" alt="итоги после refresh">
+  <figcaption>Рисунок 9. Итоги витрины после обновления и контроль в PostgreSQL
+    <span class="proves">Доказывает: Периферия выросла до 5 / 8 / 40000.00, вся витрина 8 / 12 / 255000.00, PostgreSQL даёт те же числа.</span></figcaption>
+</figure>
+
+<h3>6.7. Повторный refresh без новых данных и метаданные</h3>
+<p>Refresh запущен ещё раз без изменений в источнике. Этот шаг выполнялся до снимка метаданных, поэтому на рисунке 10 видны уже три загрузки, а сам эксперимент показан на рисунке 11.</p>
+<pre>SELECT database, name, engine
+FROM system.tables
+WHERE database = 'analytics'
+ORDER BY name;
+
+SELECT table, sum(rows) AS rows_in_parts, count() AS parts
+FROM system.parts
+WHERE database = 'analytics' AND active
+GROUP BY table
+ORDER BY table;</pre>
+<figure>
+  <img src="screenshots/10_system_tables_parts.png" alt="system.tables и system.parts">
+  <figcaption>Рисунок 10. system.tables и system.parts после трёх загрузок
+    <span class="proves">Доказывает: pg_products и pg_orders имеют движок PostgreSQL, fact_orders и mart_daily_category ReplacingMergeTree; у Engine-таблиц нет партов, у локальных таблиц по три активных парта в партиции 202601.</span></figcaption>
+</figure>
+<figure>
+  <img src="screenshots/11_repeat_refresh_idempotent.png" alt="идемпотентность">
+  <figcaption>Рисунок 11. Повторный refresh без новых заказов
+    <span class="proves">Доказывает: итог с FINAL не изменился (8 / 12 / 255000.00), хотя физических строк стало больше: fact_orders 17 → 26, mart_daily_category 15 → 23, по 3 парта.</span></figcaption>
+</figure>
+<p><b>Почему rows_in_parts больше логического числа строк.</b> Каждый INSERT в MergeTree создаёт новый парт и ничего не удаляет из старых. После трёх загрузок в <code>fact_orders</code> лежит 8 + 9 + 9 = 26 физических строк, а уникальных <code>order_id</code> всего 9. ReplacingMergeTree выбросит устаревшие версии только при фоновом слиянии партов, а когда оно произойдёт, сервер решает сам: на маленьких таблицах слияние может не случиться долго. <code>system.parts</code> показывает физическое состояние, поэтому там 26. <code>SELECT ... FINAL</code> выполняет замену при чтении и возвращает 9. С витриной то же самое: 7 + 8 + 8 = 23 физические строки и 8 логических.</p>
+
+<h2 class="pb">7. Результаты</h2>
+<table>
+  <tr><th>Контрольная точка</th><th>PostgreSQL</th><th>ClickHouse</th><th>Статус</th><th>Рисунок</th></tr>
+  <tr><td>До refresh: заказы / единицы / выручка</td><td>7 / 10 / 244000.00</td><td>7 / 10 / 244000.00</td><td>Совпадает</td><td>6</td></tr>
+  <tr><td>Итоги по категориям после первичной загрузки</td><td>&nbsp;</td><td>Мониторы 1 / 2 / 36000.00; Ноутбуки 2 / 2 / 179000.00; Периферия 4 / 6 / 29000.00</td><td>Совпадает с методичкой</td><td>5</td></tr>
+  <tr><td>После заказа 1009: строки pg_orders</td><td>9</td><td>9 (витрина всё ещё 7 / 10 / 244000.00)</td><td>Ожидается 9, получено 9</td><td>7</td></tr>
+  <tr><td>После refresh: заказы / единицы / выручка</td><td>8 / 12 / 255000.00</td><td>8 / 12 / 255000.00</td><td>Совпадает</td><td>9</td></tr>
+  <tr><td>Новая строка 2026-01-16 / Периферия</td><td>1 заказ, 2 единицы, 11000.00</td><td>1 / 2 / 11000.00</td><td>Совпадает</td><td>8</td></tr>
+  <tr><td>Факт после refresh</td><td>9 заказов, 8 paid</td><td>9 строк, 8 paid</td><td>Совпадает</td><td>8</td></tr>
+  <tr><td>Повторный refresh</td><td>8 / 12 / 255000.00</td><td>8 / 12 / 255000.00</td><td>Итог не изменился</td><td>11</td></tr>
+</table>
+
+<h2>8. Анализ ограничений решения</h2>
+<ul>
+  <li><b>Обновление только по команде.</b> PostgreSQL Engine не получает уведомлений об изменениях. Пока refresh не запущен, витрина отстаёт от источника на неопределённое время (рисунок 7). Запуск по расписанию сокращает задержку, но не убирает её.</li>
+  <li><b>Полная перезагрузка.</b> Каждый refresh читает все заказы из PostgreSQL и пишет их в ClickHouse заново. На восьми заказах это незаметно. На миллионах строк выйдут лишняя нагрузка на источник и рост числа партов, слияния не будут успевать.</li>
+  <li><b>Удаления не переносятся.</b> Если заказ удалить в PostgreSQL, его последняя версия так и останется в <code>fact_orders</code>, потому что новый INSERT её не перекроет. Похожая ситуация в витрине: если все paid-заказы какого-то дня и категории потом отменят, новая загрузка просто не вставит строку с этим ключом, а старая строка с прежней выручкой останется. В учебных данных такого не было, но это реальная дыра модели замены. Закрыть её можно пересчётом витрины целыми партициями (<code>REPLACE PARTITION</code> или <code>TRUNCATE</code> плюс вставка) или колонкой <code>is_deleted</code> в ReplacingMergeTree.</li>
+  <li><b>FINAL обязателен и стоит ресурсов.</b> Без него запросы видят все версии строк (рисунок 12). FINAL сливает версии при каждом чтении, на больших таблицах это заметно медленнее обычного SELECT. <code>OPTIMIZE TABLE ... FINAL</code> после каждой загрузки тоже не выход, он переписывает данные целиком.</li>
+  <li><b>Нет атомарности двух шагов.</b> Если первый INSERT прошёл, а второй упал, факт уже новый, а витрина старая. Сам refresh можно спокойно перезапустить, он идемпотентен, но мониторинг ошибок обязателен.</li>
+  <li><b>Время без часового пояса.</b> <code>timestamp</code> PostgreSQL приходит в <code>DateTime</code> ClickHouse в часовом поясе сервера (в контейнере UTC). Здесь даты совпали, но при другом поясе сервера заказ около полуночи мог бы попасть в соседний день витрины.</li>
+</ul>
+
+<h2>9. Диагностика</h2>
+<p>Специально воспроизведены две ошибки из таблицы раздела 6.14 методички.</p>
+<p><b>Неверный пароль в Engine-таблице.</b> Создана временная таблица <code>analytics.pg_orders_bad</code> с паролем <code>wrong_pass</code>. Сам CREATE проходит, потому что ClickHouse не подключается к PostgreSQL при создании таблицы. Ошибка появляется только на первом SELECT: <code>Code: 614 ... password authentication failed for user "clickhouse_reader" (POSTGRESQL_CONNECTION_FAILURE)</code>. Причина в неверных реквизитах в определении таблицы. Исправление: пересоздать таблицу с правильным паролем, сначала проверив пользователя в PostgreSQL через <code>psql -U clickhouse_reader -d shop</code>. Временная таблица удалена.</p>
+<p><b>Дубли при чтении без FINAL.</b> После трёх загрузок сумма по витрине без FINAL даёт 23 заказа и 754000.00. Это 244000.00 первой загрузки плюс дважды 255000.00 последующих, то есть запрос сложил все версии строк. С FINAL получается правильный результат: 8 и 255000.00. Исправление: во всех итоговых чтениях использовать FINAL или агрегировать с выбором последней версии, например через <code>argMax(revenue, loaded_at)</code> по ключу.</p>
+<figure>
+  <img src="screenshots/12_diagnostics_errors.png" alt="диагностика">
+  <figcaption>Рисунок 12. Ошибка аутентификации Engine-таблицы и расхождение итогов без FINAL
+    <span class="proves">Доказывает: ошибка реквизитов проявляется при первом обращении к данным, а не при CREATE; чтение ReplacingMergeTree без FINAL завышает итоги в разы.</span></figcaption>
+</figure>
+
+<h2 class="pb">10. Ответы на контрольные вопросы</h2>
+<p><b>1. В какой момент PostgreSQL Engine обращается к источнику и где физически хранятся данные pg_orders?</b><br>
+При каждом запросе к таблице: SELECT открывает соединение с PostgreSQL (из пула), выполняет там запрос и передаёт строки в ClickHouse. Простые условия WHERE ClickHouse передаёт в PostgreSQL, остальное считает у себя. Данные pg_orders физически хранятся только в PostgreSQL, в томе <code>postgres_data</code>. ClickHouse хранит лишь метаданные: столбцы и параметры подключения. Поэтому у pg_orders нет партов в system.parts, а total_rows равен NULL (рисунки 4 и 10).</p>
+<p><b>2. Почему после INSERT в PostgreSQL витрина не изменилась до повторного refresh?</b><br>
+Витрина и факт это обычные локальные таблицы MergeTree, они меняются только при INSERT в сам ClickHouse. INSERT в PostgreSQL не порождает событий для ClickHouse: нет ни подписки, ни триггера, ни CDC. Новый заказ виден только тем запросам, которые сами идут в источник через pg_orders. В локальный слой он попадает, когда кто-то выполнит 02_refresh.sql.</p>
+<p><b>3. Какую задачу решает ReplacingMergeTree(loaded_at) и почему нужен FINAL?</b><br>
+Он даёт повторяемую загрузку без ручной чистки: строки с одинаковым ключом сортировки считаются версиями одной записи, и при слиянии партов остаётся версия с наибольшим <code>loaded_at</code>. Поэтому полную перезагрузку можно запускать сколько угодно раз. Но слияния асинхронные, их время не гарантировано, и замена делается только внутри одной партиции. До слияния в таблице лежат все версии. FINAL выполняет замену во время чтения и даёт логически правильный результат сразу после загрузки.</p>
+<p><b>4. Чем PARTITION BY отличается от ORDER BY в таблицах MergeTree?</b><br>
+PARTITION BY делит таблицу на независимые физические группы партов, здесь по месяцам. Парты из разных партиций никогда не сливаются. Партицией удобно управлять целиком (DROP, DETACH, REPLACE PARTITION), а запрос с условием по дате читает только нужные партиции. ORDER BY задаёт порядок строк внутри парта и разреженный первичный индекс, по нему ClickHouse пропускает ненужные гранулы. В ReplacingMergeTree ORDER BY ещё и ключ замены. Отсюда следствие: дубли по ключу схлопываются только в пределах одной партиции, поэтому ключ партиционирования должен однозначно выводиться из ключа строки. Здесь это выполняется: у заказа дата не меняется.</p>
+<p><b>5. Почему для выручки используется unit_price из заказа, а не list_price из каталога?</b><br>
+unit_price это цена, по которой товар реально продан, с учётом скидки на момент покупки. list_price это текущая цена каталога, её могут поменять в любой момент, и тогда задним числом изменится выручка прошлых периодов. В наших данных разница видна: по list_price paid-заказы дали бы 246000.00 вместо 244000.00, потому что заказы 1007 и 1008 продавались со скидкой. Так считать нельзя.</p>
+<p><b>6. Какие изменения потребуются для инкрементальной загрузки большого объёма данных?</b><br>
+В источнике нужна колонка вроде <code>updated_at</code> с индексом (или монотонный идентификатор изменений) и сохранённый watermark последней загрузки. Тогда refresh читает только строки, изменённые после watermark, и не трогает весь объём. Удаления нужно передавать явно: мягким удалением в источнике и колонкой <code>is_deleted</code> в ReplacingMergeTree(loaded_at, is_deleted). Витрину стоит пересчитывать не целиком, а только по затронутым датам или партициям, например через <code>REPLACE PARTITION</code>. Нужны журнал запусков, мониторинг ошибок и ограничение нагрузки на источник. Если требуется почти мгновенная доставка, лучше перейти на CDC: логическое декодирование PostgreSQL, Debezium с Kafka и загрузка в ClickHouse через Kafka Engine.</p>
+
+<h2>11. Вывод</h2>
+<p>Витрина построена и сходится с источником: 7 / 10 / 244000.00 до добавления заказа и 8 / 12 / 255000.00 после refresh. Отменённый заказ в показатели не попадает, повторный refresh итоги не меняет.</p>
+<p>Роли слоёв разные. Таблицы PostgreSQL Engine это просто способ прочитать источник из ClickHouse, своих данных у них нет. <code>fact_orders</code> фиксирует снимок заказов вместе с категорией и посчитанной выручкой, по одной логической строке на заказ. <code>mart_daily_category</code> хранит готовые агрегаты по дню и категории только для оплаченных заказов, отчётные запросы читают его без соединений и без обращения к PostgreSQL.</p>
+<p>FINAL нужен потому, что ReplacingMergeTree убирает старые версии только при фоновом слиянии, а оно может не случиться долго. Без FINAL итог после трёх загрузок завышен втрое (рисунок 12). Порядок refresh жёсткий: сначала факт, потом витрина. Витрина строится из факта, и если поменять шаги местами, она соберётся из прошлого снимка и отстанет на одну загрузку.</p>
+<p>PostgreSQL Engine не заменяет репликацию или CDC. Он не хранит данные и не знает об изменениях в источнике, каждый запрос это новый запрос в PostgreSQL. Чтобы получить копию, её нужно явно вставить, а удаления и обновления придётся отслеживать самим. Для учебного объёма полная перезагрузка по команде подходит, для промышленного потока нужны инкрементальная загрузка по watermark или настоящий CDC.</p>
+<p>Повторный запуск. Стенд удалён командой <code>docker-compose down -v</code>. Чтобы повторить работу: <code>docker-compose up -d</code> (PostgreSQL заново создаст данные из <code>01_init.sql</code>), затем выполнить <code>clickhouse/01_engine_and_mart.sql</code> и <code>clickhouse/02_refresh.sql</code>, то есть разделы с 6.7 по 6.10. Команда <code>docker-compose down</code> без <code>-v</code> останавливает стенд с сохранением данных обеих СУБД.</p>
+
+<h2>Приложение. Файлы работы</h2>
+<p>Все пути указаны относительно каталога <code>05_clickhouse/</code>.</p>
+<table>
+  <tr><th>Файл</th><th>Содержимое</th></tr>
+  <tr><td><code>compose.yaml</code></td><td>Описание стенда PostgreSQL и ClickHouse</td></tr>
+  <tr><td><code>postgres-init/01_init.sql</code></td><td>Схема <code>app</code>, тестовые данные, пользователь <code>clickhouse_reader</code></td></tr>
+  <tr><td><code>clickhouse/01_engine_and_mart.sql</code></td><td>База <code>analytics</code>, Engine-таблицы, факт и витрина</td></tr>
+  <tr><td><code>clickhouse/02_refresh.sql</code></td><td>Два INSERT обновления: сначала факт, потом витрина</td></tr>
+  <tr><td><code>screenshots/NN_*.png</code></td><td>Рисунки с 1 по 12, рядом одноимённые <code>.txt</code> с полным текстом команд и вывода</td></tr>
+  <tr><td><code>report.html</code>, <code>report.pdf</code></td><td>Исходник отчёта и сам отчёт</td></tr>
+</table>
+<p>Полный текст <code>postgres-init/01_init.sql</code>:</p>
+<pre class="long">CREATE SCHEMA app;
+
+CREATE TABLE app.customers (
+    customer_id integer PRIMARY KEY,
+    email       varchar(150) NOT NULL UNIQUE,
+    full_name   varchar(150) NOT NULL
+);
+
+CREATE TABLE app.products (
+    product_id   integer PRIMARY KEY,
+    product_name text NOT NULL,
+    category     text NOT NULL,
+    list_price   numeric(12,2) NOT NULL
+        CONSTRAINT chk_products_price_positive CHECK (list_price &gt; 0)
+);
+
+CREATE TABLE app.orders (
+    order_id    integer PRIMARY KEY,
+    customer_id integer NOT NULL
+        REFERENCES app.customers(customer_id),
+    product_id  integer NOT NULL
+        REFERENCES app.products(product_id),
+    quantity    integer NOT NULL
+        CONSTRAINT chk_orders_quantity_positive CHECK (quantity &gt; 0),
+    unit_price  numeric(12,2) NOT NULL
+        CONSTRAINT chk_orders_price_positive CHECK (unit_price &gt; 0),
+    ordered_at  timestamp NOT NULL,
+    status      varchar(20) NOT NULL
+        CONSTRAINT chk_orders_status CHECK (status IN ('paid', 'cancelled'))
+);
+
+INSERT INTO app.customers VALUES
+    (1, 'anna@example.com',  'Анна Смирнова'),
+    (2, 'boris@example.com', 'Борис Иванов'),
+    (3, 'vera@example.com',  'Вера Петрова'),
+    (4, 'gleb@example.com',  'Глеб Орлов');
+
+INSERT INTO app.products VALUES
+    (1, 'Ноутбук Альфа',           'Ноутбуки',  90000.00),
+    (2, 'Мышь беспроводная',       'Периферия',  2500.00),
+    (3, 'Клавиатура механическая', 'Периферия',  7500.00),
+    (4, 'Монитор 24 дюйма',        'Мониторы',  18000.00),
+    (5, 'Гарнитура офисная',       'Периферия',  6000.00);
+
+INSERT INTO app.orders VALUES
+    (1001, 1, 1, 1, 90000.00, '2026-01-10 10:00', 'paid'),
+    (1002, 2, 2, 2,  2500.00, '2026-01-10 11:00', 'paid'),
+    (1003, 3, 3, 1,  7500.00, '2026-01-11 12:00', 'paid'),
+    (1004, 1, 4, 2, 18000.00, '2026-01-12 13:00', 'paid'),
+    (1005, 4, 5, 1,  6000.00, '2026-01-12 14:00', 'cancelled'),
+    (1006, 2, 2, 1,  2500.00, '2026-01-13 15:00', 'paid'),
+    (1007, 3, 1, 1, 89000.00, '2026-01-14 16:00', 'paid'),
+    (1008, 4, 3, 2,  7000.00, '2026-01-15 17:00', 'paid');
+
+CREATE USER clickhouse_reader WITH PASSWORD 'clickhouse_pass';
+GRANT CONNECT ON DATABASE shop TO clickhouse_reader;
+GRANT USAGE ON SCHEMA app TO clickhouse_reader;
+GRANT SELECT ON ALL TABLES IN SCHEMA app TO clickhouse_reader;
+ALTER DEFAULT PRIVILEGES IN SCHEMA app
+    GRANT SELECT ON TABLES TO clickhouse_reader;</pre>
+<p>Текст <code>clickhouse/01_engine_and_mart.sql</code> состоит из DDL разделов 6.2 и 6.3 этого отчёта, <code>clickhouse/02_refresh.sql</code> полностью приведён в разделе 6.4.</p>
+
+</body>
+</html>

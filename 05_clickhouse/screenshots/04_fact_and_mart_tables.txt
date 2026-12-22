@@ -1,0 +1,45 @@
+$ awk '/analytics.fact_orders/{f=1} f' clickhouse/01_engine_and_mart.sql \
+  | docker-compose exec -T clickhouse clickhouse-client --multiquery
+$ docker-compose exec -T clickhouse clickhouse-client --format TSVRaw --query "SHOW CREATE TABLE analytics.fact_orders"
+CREATE TABLE analytics.fact_orders
+(
+    `order_id` Int32,
+    `customer_id` Int32,
+    `product_id` Int32,
+    `category` String,
+    `quantity` Int32,
+    `revenue` Decimal(18, 2),
+    `ordered_at` DateTime,
+    `status` String,
+    `loaded_at` DateTime64(6)
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+PARTITION BY toYYYYMM(ordered_at)
+ORDER BY order_id
+SETTINGS index_granularity = 8192
+$ docker-compose exec -T clickhouse clickhouse-client --format TSVRaw --query "SHOW CREATE TABLE analytics.mart_daily_category"
+CREATE TABLE analytics.mart_daily_category
+(
+    `order_date` Date,
+    `category` String,
+    `orders_cnt` UInt64,
+    `items_sold` UInt64,
+    `revenue` Decimal(18, 2),
+    `loaded_at` DateTime64(6)
+)
+ENGINE = ReplacingMergeTree(loaded_at)
+PARTITION BY toYYYYMM(order_date)
+ORDER BY (order_date, category)
+SETTINGS index_granularity = 8192
+$ docker-compose exec -T clickhouse clickhouse-client --format PrettyCompactMonoBlock <<'SQL'
+SELECT name, engine, sorting_key, partition_key, total_rows
+FROM system.tables
+WHERE database = 'analytics'
+ORDER BY name;
+SQL
+   ┌─name────────────────┬─engine─────────────┬─sorting_key──────────┬─partition_key────────┬─total_rows─┐
+1. │ fact_orders         │ ReplacingMergeTree │ order_id             │ toYYYYMM(ordered_at) │          0 │
+2. │ mart_daily_category │ ReplacingMergeTree │ order_date, category │ toYYYYMM(order_date) │          0 │
+3. │ pg_orders           │ PostgreSQL         │                      │                      │       ᴺᵁᴸᴸ │
+4. │ pg_products         │ PostgreSQL         │                      │                      │       ᴺᵁᴸᴸ │
+   └─────────────────────┴────────────────────┴──────────────────────┴──────────────────────┴────────────┘
