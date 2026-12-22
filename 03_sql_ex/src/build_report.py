@@ -145,7 +145,7 @@ def main():
          '<div class="title-page"><div class="top"><p style="text-align:center">Курс «Базы данных и SQL»</p>'
          '<p style="text-align:center">Комплексное домашнее задание</p></div>',
          '<div class="mid"><h1>Практическое задание 3</h1><p>Решение 30 задач на sql-ex.ru</p></div>',
-         '<div class="who"><p>Выполнил: Громов Тимофей</p><p>Группа: ________</p><p>Вариант: 1</p>'
+         '<div class="who"><p>Выполнил: Громов Тимофей</p><p>Группа: М8О-104СВ-26</p><p>Вариант: 1</p>'
          '<p>Учётная запись sql-ex: %s</p></div>' % html.escape(meta["login"]),
          '<div class="bottom"><p style="text-align:center">22.12.2026</p></div></div>']
 
