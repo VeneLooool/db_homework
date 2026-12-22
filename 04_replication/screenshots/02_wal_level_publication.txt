@@ -1,0 +1,15 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "SHOW wal_level;"
+ wal_level 
+-----------
+ logical
+(1 row)
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT pubname, puballtables, pubinsert, pubupdate, pubdelete FROM pg_publication;"
+   pubname    | puballtables | pubinsert | pubupdate | pubdelete 
+--------------+--------------+-----------+-----------+-----------
+ products_pub | f            | t         | t         | t
+(1 row)
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT pubname, schemaname, tablename FROM pg_publication_tables;"
+   pubname    | schemaname | tablename 
+--------------+------------+-----------
+ products_pub | app        | products
+(1 row)

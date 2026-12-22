@@ -1,0 +1,28 @@
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+CREATE SUBSCRIPTION products_sub_local
+CONNECTION 'host=localhost port=5432 dbname=appdb user=replicator password=repl_pass'
+PUBLICATION products_pub;
+SQL
+ERROR:  could not connect to the publisher: connection to server at "localhost" (::1), port 5432 failed: FATAL:  role "replicator" does not exist
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+CREATE SUBSCRIPTION products_sub_badpwd
+CONNECTION 'host=publisher port=5432 dbname=appdb user=replicator password=wrong_pass'
+PUBLICATION products_pub;
+SQL
+ERROR:  could not connect to the publisher: connection to server at "publisher" (172.20.0.2), port 5432 failed: FATAL:  password authentication failed for user "replicator"
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+CREATE SUBSCRIPTION products_sub
+CONNECTION 'host=publisher port=5432 dbname=appdb user=replicator password=repl_pass'
+PUBLICATION products_pub;
+SQL
+ERROR:  subscription "products_sub" already exists
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT subname, subenabled FROM pg_subscription;"
+   subname    | subenabled 
+--------------+------------
+ products_sub | t
+(1 row)
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT slot_name, active FROM pg_replication_slots;"
+  slot_name   | active 
+--------------+--------
+ products_sub | t
+(1 row)

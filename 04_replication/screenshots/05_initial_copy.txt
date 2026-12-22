@@ -1,0 +1,17 @@
+$ sleep 3
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.products ORDER BY product_id;"
+ product_id |   sku   |    name    |  price   | stock |         updated_at         
+------------+---------+------------+----------+-------+----------------------------
+          1 | SKU-001 | Клавиатура |  4500.00 |    10 | 2026-12-22 17:10:13.634654
+          2 | SKU-002 | Мышь       |  2200.00 |    15 | 2026-12-22 17:10:13.634654
+          3 | SKU-003 | Монитор    | 17500.00 |     5 | 2026-12-22 17:10:13.634654
+(3 rows)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+SELECT srrelid::regclass AS table_name,
+       CASE srsubstate WHEN 'r' THEN 'ready' ELSE srsubstate::text END AS sync_state
+FROM pg_subscription_rel;
+SQL
+  table_name  | sync_state 
+--------------+------------
+ app.products | ready
+(1 row)

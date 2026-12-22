@@ -1,0 +1,17 @@
+$ docker-compose up -d
+ Container pg-publisher Running 
+ Container pg-subscriber Running 
+ Container pg-publisher Waiting 
+ Container pg-publisher Healthy 
+$ docker-compose ps
+NAME            IMAGE         COMMAND                  SERVICE      CREATED          STATUS                    PORTS
+pg-publisher    postgres:16   "docker-entrypoint.s…"   publisher    12 seconds ago   Up 12 seconds (healthy)   0.0.0.0:15433->5432/tcp, [::]:15433->5432/tcp
+pg-subscriber   postgres:16   "docker-entrypoint.s…"   subscriber   12 seconds ago   Up 6 seconds (healthy)    0.0.0.0:5434->5432/tcp, [::]:5434->5432/tcp
+$ docker-compose logs --tail=3 publisher
+pg-publisher  | 2026-12-22 17:10:13.757 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+pg-publisher  | 2026-12-22 17:10:13.759 UTC [65] LOG:  database system was shut down at 2026-12-22 17:10:13 UTC
+pg-publisher  | 2026-12-22 17:10:13.762 UTC [1] LOG:  database system is ready to accept connections
+$ docker-compose logs --tail=3 subscriber
+pg-subscriber  | 2026-12-22 17:10:19.368 UTC [1] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+pg-subscriber  | 2026-12-22 17:10:19.370 UTC [65] LOG:  database system was shut down at 2026-12-22 17:10:19 UTC
+pg-subscriber  | 2026-12-22 17:10:19.372 UTC [1] LOG:  database system is ready to accept connections

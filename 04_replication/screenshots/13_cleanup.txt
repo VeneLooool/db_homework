@@ -1,0 +1,19 @@
+$ docker-compose down -v
+ Container pg-subscriber Stopping 
+ Container pg-subscriber Stopped 
+ Container pg-subscriber Removing 
+ Container pg-subscriber Removed 
+ Container pg-publisher Stopping 
+ Container pg-publisher Stopped 
+ Container pg-publisher Removing 
+ Container pg-publisher Removed 
+ Volume 04_replication_publisher_data Removing 
+ Volume 04_replication_subscriber_data Removing 
+ Network 04_replication_default Removing 
+ Volume 04_replication_publisher_data Removed 
+ Volume 04_replication_subscriber_data Removed 
+ Network 04_replication_default Removed 
+$ docker-compose ps -a
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+$ docker volume ls --filter name=04_replication
+DRIVER    VOLUME NAME

@@ -1,0 +1,12 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "TABLE app.products;"
+ product_id |   sku   |    name    |  price   | stock |         updated_at         
+------------+---------+------------+----------+-------+----------------------------
+          1 | SKU-001 | Клавиатура |  4500.00 |    10 | 2026-12-22 17:10:13.634654
+          2 | SKU-002 | Мышь       |  2200.00 |    15 | 2026-12-22 17:10:13.634654
+          3 | SKU-003 | Монитор    | 17500.00 |     5 | 2026-12-22 17:10:13.634654
+(3 rows)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT count(*) AS rows_before_subscription FROM app.products;"
+ rows_before_subscription 
+--------------------------
+                        0
+(1 row)

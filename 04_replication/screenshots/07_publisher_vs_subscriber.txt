@@ -1,0 +1,20 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+ product_id |   sku   |  price   | stock 
+------------+---------+----------+-------
+          1 | SKU-001 |  4500.00 |    10
+          2 | SKU-002 |  2400.00 |    12
+          4 | SKU-004 | 12800.00 |     7
+(3 rows)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+ product_id |   sku   |  price   | stock 
+------------+---------+----------+-------
+          1 | SKU-001 |  4500.00 |    10
+          2 | SKU-002 |  2400.00 |    12
+          4 | SKU-004 | 12800.00 |     7
+(3 rows)
+$ for node in publisher subscriber; do
+  printf '%-10s ' "$node"
+  docker-compose exec -T "$node" psql -U postgres -d appdb -Atc     "SELECT md5(string_agg(t::text, ',' ORDER BY product_id)) FROM app.products AS t;"
+done
+publisher  a7655fb6beb999af47510e36a1a96295
+subscriber a7655fb6beb999af47510e36a1a96295

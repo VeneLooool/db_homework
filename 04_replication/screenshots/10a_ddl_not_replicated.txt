@@ -1,0 +1,21 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb <<'SQL'
+CREATE TABLE app.audit_notes (
+    note_id   integer PRIMARY KEY,
+    note_text text NOT NULL
+);
+INSERT INTO app.audit_notes VALUES (1, 'Проверка DDL');
+SQL
+CREATE TABLE
+INSERT 0 1
+$ sleep 3
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "\dt app.*"
+          List of relations
+ Schema |   Name   | Type  |  Owner   
+--------+----------+-------+----------
+ app    | products | table | postgres
+(1 row)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT to_regclass('app.audit_notes') AS audit_notes_on_subscriber;"
+ audit_notes_on_subscriber 
+---------------------------
+ 
+(1 row)

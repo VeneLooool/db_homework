@@ -1,0 +1,18 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "DROP PUBLICATION products_pub;"
+DROP PUBLICATION
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "INSERT INTO app.products VALUES (6, 'SKU-006', 'Колонки', 3900.00, 4, now());"
+INSERT 0 1
+$ sleep 5
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+ product_id |   sku   |  price   | stock 
+------------+---------+----------+-------
+          1 | SKU-001 |  4500.00 |    10
+          2 | SKU-002 |  2400.00 |    12
+          4 | SKU-004 | 12800.00 |     7
+          5 | SKU-005 |  6900.00 |     9
+(4 rows)
+$ docker-compose logs --tail=4 subscriber
+pg-subscriber  | 2026-12-22 17:10:57.882 UTC [142] LOG:  logical replication apply worker for subscription "products_sub" has started
+pg-subscriber  | 2026-12-22 17:10:57.893 UTC [142] ERROR:  could not receive data from WAL stream: ERROR:  publication "products_pub" does not exist
+pg-subscriber  | 	CONTEXT:  slot "products_sub", output plugin "pgoutput", in the change callback, associated LSN 0/1976BA0
+pg-subscriber  | 2026-12-22 17:10:57.894 UTC [1] LOG:  background worker "logical replication worker" (PID 142) exited with exit code 1

@@ -1,0 +1,40 @@
+$ docker-compose exec -T publisher psql -U postgres -d appdb <<'SQL'
+SELECT pid,
+       usename,
+       application_name,
+       state,
+       sync_state,
+       sent_lsn,
+       write_lsn,
+       flush_lsn
+FROM pg_stat_replication;
+
+SELECT slot_name,
+       slot_type,
+       active,
+       database,
+       confirmed_flush_lsn
+FROM pg_replication_slots;
+SQL
+ pid |  usename   | application_name |   state   | sync_state | sent_lsn  | write_lsn | flush_lsn 
+-----+------------+------------------+-----------+------------+-----------+-----------+-----------
+ 122 | replicator | products_sub     | streaming | async      | 0/194CF00 | 0/194CF00 | 0/194CF00
+(1 row)
+
+  slot_name   | slot_type | active | database | confirmed_flush_lsn 
+--------------+-----------+--------+----------+---------------------
+ products_sub | logical   | t      | appdb    | 0/194CF00
+(1 row)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+SELECT subname,
+       received_lsn,
+       last_msg_send_time,
+       last_msg_receipt_time,
+       latest_end_lsn,
+       latest_end_time
+FROM pg_stat_subscription;
+SQL
+   subname    | received_lsn |      last_msg_send_time       |     last_msg_receipt_time     | latest_end_lsn |        latest_end_time        
+--------------+--------------+-------------------------------+-------------------------------+----------------+-------------------------------
+ products_sub | 0/194CF00    | 2026-12-22 17:10:36.510402+00 | 2026-12-22 17:10:36.511168+00 | 0/194CF00      | 2026-12-22 17:10:36.510402+00
+(1 row)

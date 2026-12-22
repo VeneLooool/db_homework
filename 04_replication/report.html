@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Лабораторная работа 4. Логическая репликация PostgreSQL</title>
+<link rel="stylesheet" href="../tools/report.css">
+</head>
+<body>
+
+<section class="title-page">
+  <div class="top">
+    <p style="text-align:center">Курс «Базы данных и SQL»</p>
+    <p style="text-align:center">Комплексное домашнее задание</p>
+  </div>
+  <div class="mid">
+    <h1>Лабораторная работа 4</h1>
+    <p>Логическая репликация PostgreSQL</p>
+    <p style="font-size:12pt">Односторонняя репликация таблицы app.products между двумя контейнерами PostgreSQL 16</p>
+  </div>
+  <div class="who">
+    <p>Выполнил: Громов Тимофей</p>
+    <p>Группа: ________</p>
+    <p>Вариант: 1</p>
+  </div>
+  <div class="bottom">22.12.2026</div>
+</section>
+
+<h2>1. Цель и задачи</h2>
+<p>Цель работы: своими руками собрать связку из издателя и подписчика PostgreSQL, разобраться, за что отвечают публикация, подписка, слот репликации и пользователь с правом REPLICATION, и на практике проверить, что логическая репликация переносит, а что нет.</p>
+<p>Что было сделано по ходу работы:</p>
+<ul>
+  <li>подняты два независимых контейнера PostgreSQL 16 с отдельными томами данных;</li>
+  <li>на издателе создана схема app, таблица app.products с тремя строками, пользователь replicator и публикация products_pub;</li>
+  <li>на подписчике заранее создана такая же таблица и подписка products_sub;</li>
+  <li>проверено начальное копирование и потоковая передача INSERT, UPDATE и DELETE;</li>
+  <li>подписчик останавливался, пока на издателе шла запись, и после запуска догонял источник;</li>
+  <li>отдельно проверено, что DDL не переносится, и как добавить новую таблицу в репликацию;</li>
+  <li>воспроизведены типичные ошибки создания подписки и поведение подписки после удаления публикации.</li>
+</ul>
+
+<h2>2. Среда выполнения</h2>
+<table>
+  <tr><th>Компонент</th><th>Значение</th></tr>
+  <tr><td>ОС</td><td>macOS 26.2</td></tr>
+  <tr><td>Процессор</td><td>Apple Silicon, arm64 (образы запускаются как linux/arm64)</td></tr>
+  <tr><td>Docker Engine</td><td>29.2.1, виртуальная машина colima (2 CPU, 2 GiB RAM, aarch64)</td></tr>
+  <tr><td>Docker Compose</td><td>5.1.1, отдельный бинарник <code>docker-compose</code></td></tr>
+  <tr><td>Образ PostgreSQL</td><td>postgres:16, фактическая версия 16.16 (Debian 16.16-1.pgdg13+1)</td></tr>
+</table>
+<p>Отличия от методических указаний:</p>
+<ul>
+  <li>На хосте порт 5433 уже занят контейнером другого проекта, поэтому для издателя изменена только левая часть проброса: <code>"15433:5432"</code>. Как и сказано в разделе 5.2, внутри сети Compose подписка по-прежнему подключается к <code>publisher:5432</code>, так что на ход работы это не влияет.</li>
+  <li>Compose установлен отдельным бинарником, поэтому везде используется <code>docker-compose</code> вместо <code>docker compose</code>. Синтаксис команд тот же.</li>
+  <li>Команды выполнялись не из интерактивного терминала, поэтому к <code>exec</code> добавлен флаг <code>-T</code>. Без него heredoc с SQL не передаётся в psql.</li>
+  <li>Скриншоты сняты с реального вывода команд: скрипт <code>../tools/term_shot.py</code> выполняет команду, сохраняет вывод в текстовый файл рядом с картинкой и рендерит окно терминала с командой и результатом. Текстовые журналы лежат в <code>screenshots/*.txt</code>.</li>
+</ul>
+
+<h2>3. Архитектура стенда</h2>
+<figure>
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="250" viewBox="0 0 640 250" font-family="Helvetica, Arial, sans-serif" font-size="12">
+  <rect x="10" y="10" width="620" height="230" fill="#fafafa" stroke="#888" stroke-dasharray="5,4"/>
+  <text x="20" y="28" fill="#555">Сеть Compose 04_replication_default</text>
+  <rect x="30" y="45" width="230" height="150" fill="#fff" stroke="#333"/>
+  <text x="145" y="66" text-anchor="middle" font-weight="bold">pg-publisher (publisher)</text>
+  <text x="45" y="90">postgres:16, wal_level=logical</text>
+  <text x="45" y="108">БД appdb, таблица app.products</text>
+  <text x="45" y="126">публикация products_pub</text>
+  <text x="45" y="144">слот products_sub (logical, pgoutput)</text>
+  <text x="45" y="162">роль replicator (REPLICATION)</text>
+  <text x="45" y="182" fill="#555">хост 15433 → контейнер 5432</text>
+  <rect x="380" y="45" width="230" height="150" fill="#fff" stroke="#333"/>
+  <text x="495" y="66" text-anchor="middle" font-weight="bold">pg-subscriber (subscriber)</text>
+  <text x="395" y="90">postgres:16</text>
+  <text x="395" y="108">БД appdb, таблица app.products</text>
+  <text x="395" y="126">подписка products_sub</text>
+  <text x="395" y="144">apply worker и tablesync worker</text>
+  <text x="395" y="182" fill="#555">хост 5434 → контейнер 5432</text>
+  <line x1="380" y1="120" x2="268" y2="120" stroke="#333" stroke-width="1.5" marker-end="url(#a)"/>
+  <text x="324" y="112" text-anchor="middle">подключение</text>
+  <text x="324" y="137" text-anchor="middle">publisher:5432</text>
+  <line x1="260" y1="160" x2="372" y2="160" stroke="#1a6" stroke-width="2.5" marker-end="url(#b)"/>
+  <text x="316" y="178" text-anchor="middle" fill="#1a6">изменения</text>
+  <text x="316" y="222" text-anchor="middle" fill="#555">Направление данных только одно: от publisher к subscriber</text>
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#333"/></marker>
+    <marker id="b" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto"><path d="M0,0 L10,4 L0,8 z" fill="#1a6"/></marker>
+  </defs>
+</svg>
+<figcaption>Схема стенда: два контейнера в одной сети Compose. Подписчик сам подключается к издателю, а изменения идут в обратную сторону через слот.</figcaption>
+</figure>
+<table>
+  <tr><th>Параметр</th><th>Publisher</th><th>Subscriber</th></tr>
+  <tr><td>Контейнер</td><td>pg-publisher</td><td>pg-subscriber</td></tr>
+  <tr><td>Порт внутри сети Compose</td><td>5432</td><td>5432</td></tr>
+  <tr><td>Порт на хосте</td><td>15433 (вместо 5433)</td><td>5434</td></tr>
+  <tr><td>База</td><td>appdb</td><td>appdb</td></tr>
+  <tr><td>Том данных</td><td>publisher_data</td><td>subscriber_data</td></tr>
+  <tr><td>Объект репликации</td><td>публикация products_pub, слот products_sub</td><td>подписка products_sub</td></tr>
+</table>
+
+<h2>4. Ход работы</h2>
+<p>Все команды выполнялись из каталога <code>04_replication</code> в том порядке, в котором приведены ниже.</p>
+
+<h3>4.1. Файлы проекта</h3>
+<p>Использованы <code>compose.yaml</code>, <code>publisher-init/01_init.sql</code> и <code>subscriber-init/01_init.sql</code> из разделов с 5.4 по 5.6 методички. Отличается только порт издателя на хосте. Ключевые места конфигурации:</p>
+<pre>publisher:
+  image: postgres:16
+  command: [postgres, -c, wal_level=logical, -c, max_wal_senders=10, -c, max_replication_slots=10]
+  ports: ["15433:5432"]
+  volumes:
+    - publisher_data:/var/lib/postgresql/data
+    - ./publisher-init:/docker-entrypoint-initdb.d:ro
+subscriber:
+  image: postgres:16
+  ports: ["5434:5432"]
+  depends_on:
+    publisher:
+      condition: service_healthy</pre>
+<p>Скрипт издателя создаёт схему app, таблицу app.products с первичным ключом product_id, три строки, роль replicator с правами REPLICATION и LOGIN, выдаёт ей CONNECT, USAGE на схему и SELECT на таблицу, затем создаёт публикацию <code>products_pub FOR TABLE app.products</code>. Скрипт подписчика создаёт только структуру таблицы без данных.</p>
+
+<h3>4.2. Запуск и проверка инфраструктуры</h3>
+<pre>docker-compose up -d
+docker-compose ps
+docker-compose logs --tail=3 publisher
+docker-compose logs --tail=3 subscriber</pre>
+<pre>docker-compose exec -T publisher psql -U postgres -d appdb -c "SHOW wal_level;"
+docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT pubname, puballtables, pubinsert, pubupdate, pubdelete FROM pg_publication;"
+docker-compose exec -T publisher psql -U postgres -d appdb -c "SELECT pubname, schemaname, tablename FROM pg_publication_tables;"
+docker-compose exec -T publisher psql -U postgres -d appdb -c "TABLE app.products;"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT count(*) AS rows_before_subscription FROM app.products;"</pre>
+
+<h3>4.3. Создание подписки и начальное копирование</h3>
+<pre>docker-compose exec -T subscriber psql -U postgres -d appdb &lt;&lt;'SQL'
+CREATE SUBSCRIPTION products_sub
+CONNECTION 'host=publisher port=5432 dbname=appdb user=replicator password=repl_pass'
+PUBLICATION products_pub;
+SQL
+
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT subname, subenabled, subslotname, subpublications FROM pg_subscription;"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.products ORDER BY product_id;"
+docker-compose exec -T subscriber psql -U postgres -d appdb &lt;&lt;'SQL'
+SELECT srrelid::regclass AS table_name,
+       CASE srsubstate WHEN 'r' THEN 'ready' ELSE srsubstate::text END AS sync_state
+FROM pg_subscription_rel;
+SQL</pre>
+<p>Запрос к <code>pg_subscription_rel</code> добавлен сверх методички. Он показывает, что синхронизация таблицы закончена (состояние <code>r</code>, ready), то есть дальше идёт уже потоковая передача.</p>
+
+<h3>4.4. Проверка INSERT, UPDATE и DELETE</h3>
+<pre>docker-compose exec -T publisher psql -U postgres -d appdb &lt;&lt;'SQL'
+BEGIN;
+INSERT INTO app.products (product_id, sku, name, price, stock)
+VALUES (4, 'SKU-004', 'Док-станция', 12800.00, 7);
+UPDATE app.products
+SET price = 2400.00, stock = 12, updated_at = now()
+WHERE product_id = 2;
+DELETE FROM app.products WHERE product_id = 3;
+COMMIT;
+SQL
+
+docker-compose exec -T publisher  psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+
+for node in publisher subscriber; do
+  printf '%-10s ' "$node"
+  docker-compose exec -T "$node" psql -U postgres -d appdb -Atc \
+    "SELECT md5(string_agg(t::text, ',' ORDER BY product_id)) FROM app.products AS t;"
+done</pre>
+<p>Последний цикл тоже добавлен от себя. Он считает хеш от всех строк и всех столбцов таблицы, включая name и updated_at, поэтому совпадение хешей сравнивает узлы полностью, а не только по выбранным полям.</p>
+
+<h3>4.5. Мониторинг</h3>
+<pre>docker-compose exec -T publisher psql -U postgres -d appdb &lt;&lt;'SQL'
+SELECT pid, usename, application_name, state, sync_state, sent_lsn, write_lsn, flush_lsn
+FROM pg_stat_replication;
+SELECT slot_name, slot_type, active, database, confirmed_flush_lsn
+FROM pg_replication_slots;
+SQL
+
+docker-compose exec -T subscriber psql -U postgres -d appdb &lt;&lt;'SQL'
+SELECT subname, received_lsn, last_msg_send_time, last_msg_receipt_time, latest_end_lsn, latest_end_time
+FROM pg_stat_subscription;
+SQL</pre>
+
+<h3>4.6. Эксперимент с паузой подписчика</h3>
+<pre>docker-compose stop subscriber
+docker-compose exec -T publisher psql -U postgres -d appdb -c "INSERT INTO app.products VALUES (5, 'SKU-005', 'Веб-камера', 6900.00, 9, now());"
+
+docker-compose exec -T publisher psql -U postgres -d appdb &lt;&lt;'SQL'
+SELECT slot_name, active, confirmed_flush_lsn,
+       pg_current_wal_lsn() AS current_lsn,
+       pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), restart_lsn)) AS retained_wal
+FROM pg_replication_slots;
+SQL
+
+docker-compose start subscriber
+python3 - &lt;&lt;'PY'
+import subprocess, time
+t0 = time.time()
+q = "SELECT count(*) FROM app.products WHERE product_id = 5"
+cmd = ["docker-compose", "exec", "-T", "subscriber", "psql", "-U", "postgres", "-d", "appdb", "-Atc", q]
+while subprocess.run(cmd, capture_output=True, text=True).stdout.strip() != "1":
+    time.sleep(0.2)
+print("строка 5 появилась на subscriber через %.1f с после запуска" % (time.time() - t0))
+PY
+
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.products WHERE product_id = 5;"
+docker-compose exec -T publisher  psql -U postgres -d appdb -c "SELECT slot_name, active, confirmed_flush_lsn FROM pg_replication_slots;"</pre>
+<p>Чтобы не гадать, «успело или нет», задержку мерил небольшой цикл на Python: каждые 0.2 с он опрашивает подписчика и печатает, сколько прошло времени до появления строки.</p>
+
+<h3>4.7. Границы репликации: DDL и новая таблица</h3>
+<pre>docker-compose exec -T publisher psql -U postgres -d appdb &lt;&lt;'SQL'
+CREATE TABLE app.audit_notes (note_id integer PRIMARY KEY, note_text text NOT NULL);
+INSERT INTO app.audit_notes VALUES (1, 'Проверка DDL');
+SQL
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "\dt app.*"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT to_regclass('app.audit_notes') AS audit_notes_on_subscriber;"
+
+docker-compose exec -T subscriber psql -U postgres -d appdb &lt;&lt;'SQL'
+CREATE TABLE app.audit_notes (note_id integer PRIMARY KEY, note_text text NOT NULL);
+SQL
+docker-compose exec -T publisher psql -U postgres -d appdb &lt;&lt;'SQL'
+ALTER PUBLICATION products_pub ADD TABLE app.audit_notes;
+GRANT SELECT ON app.audit_notes TO replicator;
+SELECT pubname, schemaname, tablename FROM pg_publication_tables;
+SQL
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "ALTER SUBSCRIPTION products_sub REFRESH PUBLICATION;"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.audit_notes;"
+docker-compose exec -T publisher  psql -U postgres -d appdb -c "INSERT INTO app.audit_notes VALUES (2, 'Строка после REFRESH');"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.audit_notes ORDER BY note_id;"</pre>
+
+<h3>4.8. Диагностика и проверка удаления публикации</h3>
+<p>После основных скриншотов специально повторил три типичные ошибки из раздела 5.14, а затем проверил, что будет с подписчиком, если удалить публикацию. Команды приведены в разделе 7.</p>
+
+<h3>4.9. Завершение и очистка</h3>
+<pre>docker-compose down -v
+docker-compose ps -a
+docker volume ls --filter name=04_replication</pre>
+<p>Стенд удалён вместе с томами. При следующем <code>docker-compose up -d</code> init-скрипты выполнятся заново: публикация и таблицы появятся сами, а подписку нужно создать повторно командой из раздела 4.3, потому что она создавалась вручную, а не в init-скрипте. Если нужна только остановка без потери данных, используется <code>docker-compose down</code> без <code>-v</code>.</p>
+
+<h2 class="pb">5. Результаты</h2>
+<h3>5.1. Сводная таблица</h3>
+<table>
+  <tr><th>Проверка</th><th>Команда или операция</th><th>Ожидание</th><th>Факт</th><th>Рисунок</th></tr>
+  <tr><td>Готовность</td><td>docker-compose ps</td><td>2 сервиса healthy</td><td>pg-publisher и pg-subscriber в состоянии Up (healthy), порты 15433 и 5434</td><td>1</td></tr>
+  <tr><td>Настройки издателя</td><td>SHOW wal_level, pg_publication</td><td>logical; INSERT, UPDATE, DELETE разрешены</td><td>wal_level = logical; products_pub: puballtables = f, pubinsert, pubupdate, pubdelete = t; в публикации одна таблица app.products</td><td>2</td></tr>
+  <tr><td>До подписки</td><td>TABLE app.products, count(*)</td><td>3 строки и 0 строк</td><td>на publisher 3 строки, на subscriber rows_before_subscription = 0</td><td>3</td></tr>
+  <tr><td>Подписка</td><td>CREATE SUBSCRIPTION, pg_subscription</td><td>subenabled = true, слот products_sub</td><td>NOTICE о создании слота products_sub на издателе; subenabled = t, subslotname = products_sub, subpublications = {products_pub}</td><td>4</td></tr>
+  <tr><td>Начальная копия</td><td>SELECT на subscriber</td><td>3 строки</td><td>3 строки, совпадают с издателем вплоть до updated_at = 17:10:13.634654; состояние таблицы в pg_subscription_rel: ready</td><td>5</td></tr>
+  <tr><td>DML</td><td>INSERT + UPDATE + DELETE</td><td>выборки совпадают</td><td>на обоих узлах строки 1, 2, 4; у id 2 цена 2400.00 и остаток 12; id 3 отсутствует; md5 по всем столбцам одинаковый: a7655fb6beb999af47510e36a1a96295</td><td>6, 7</td></tr>
+  <tr><td>Мониторинг</td><td>pg_stat_replication, pg_replication_slots, pg_stat_subscription</td><td>есть walsender, слот активен</td><td>replicator, state = streaming, sync_state = async; sent, write, flush LSN = 0/194CF00; слот logical, active = t; received_lsn = 0/194CF00</td><td>8</td></tr>
+  <tr><td>Пауза</td><td>stop / INSERT / start</td><td>строка 5 появляется</td><td>во время остановки слот active = f, удерживается 1376 bytes WAL; после запуска строка 5 появилась через 0.1 с</td><td>9</td></tr>
+  <tr><td>DDL</td><td>CREATE TABLE audit_notes</td><td>структура не переносится</td><td>на subscriber только app.products, to_regclass('app.audit_notes') пустой; после ручного создания таблицы, ADD TABLE и REFRESH PUBLICATION строка 1 скопирована, строка 2 пришла потоком</td><td>10а, 10б</td></tr>
+  <tr><td>Ошибки подписки</td><td>CREATE SUBSCRIPTION с ошибками</td><td>понятные сообщения</td><td>localhost: role "replicator" does not exist; неверный пароль: password authentication failed; повтор: subscription already exists</td><td>11</td></tr>
+  <tr><td>Удаление публикации</td><td>DROP PUBLICATION, INSERT id 6</td><td>новые изменения не приходят</td><td>строка 6 на subscriber не появилась, старые 4 строки на месте, в журнале ERROR: publication "products_pub" does not exist</td><td>12</td></tr>
+  <tr><td>Очистка</td><td>docker-compose down -v</td><td>контейнеры и тома удалены</td><td>оба контейнера, оба тома и сеть удалены</td><td>13</td></tr>
+</table>
+
+<h3>5.2. Скриншоты</h3>
+
+<figure><img src="screenshots/01_compose_ps.png" style="width:908px" alt="Рисунок 1">
+<figcaption>Рисунок 1. Запуск стенда и docker-compose ps.<span class="proves">Доказывает: оба контейнера запущены и прошли healthcheck, издатель доступен на хосте через 15433, подписчик через 5434.</span></figcaption></figure>
+
+<figure><img src="screenshots/02_wal_level_publication.png" style="width:863px" alt="Рисунок 2">
+<figcaption>Рисунок 2. Уровень WAL и сведения о публикации products_pub.<span class="proves">Доказывает: издатель пишет WAL на уровне logical, публикация создана только для app.products и разрешает INSERT, UPDATE и DELETE.</span></figcaption></figure>
+
+<figure><img src="screenshots/03_rows_before_subscription.png" style="width:756px" alt="Рисунок 3">
+<figcaption>Рисунок 3. Исходные строки на издателе и пустая таблица на подписчике.<span class="proves">Доказывает: до создания подписки данные есть только на издателе, а на подписчике есть пустая таблица совместимой структуры.</span></figcaption></figure>
+
+<figure><img src="screenshots/04_create_subscription.png" style="width:846px" alt="Рисунок 4">
+<figcaption>Рисунок 4. Создание подписки products_sub и запись в pg_subscription.<span class="proves">Доказывает: подписка создана и включена, при создании на издателе автоматически появился логический слот products_sub.</span></figcaption></figure>
+
+<figure><img src="screenshots/05_initial_copy.png" style="width:671px" alt="Рисунок 5">
+<figcaption>Рисунок 5. Результат начального копирования на подписчике.<span class="proves">Доказывает: все три строки скопированы без изменений, даже updated_at совпадает с издателем, то есть значение пришло из источника, а не из DEFAULT подписчика. Таблица перешла в состояние ready.</span></figcaption></figure>
+
+<figure><img src="screenshots/06_dml_transaction.png" style="width:412px" alt="Рисунок 6">
+<figcaption>Рисунок 6. Транзакция с INSERT, UPDATE и DELETE на издателе.<span class="proves">Доказывает: все три изменения выполнены в одной транзакции и зафиксированы командой COMMIT.</span></figcaption></figure>
+
+<figure><img src="screenshots/07_publisher_vs_subscriber.png" style="width:886px" alt="Рисунок 7">
+<figcaption>Рисунок 7. Одинаковые выборки на издателе и подписчике после транзакции.<span class="proves">Доказывает: на подписчик пришли все три типа изменений: строка 4 добавлена, у строки 2 новые цена и остаток, строка 3 удалена. Хеш по всем столбцам на обоих узлах одинаковый.</span></figcaption></figure>
+
+<figure><img src="screenshots/08_monitoring.png" style="width:829px" alt="Рисунок 8">
+<figcaption>Рисунок 8. pg_stat_replication, pg_replication_slots и pg_stat_subscription.<span class="proves">Доказывает: издатель передаёт WAL пользователю replicator в асинхронном режиме, слот активен, а LSN, отправленный издателем, совпадает с LSN, полученным подписчиком.</span></figcaption></figure>
+
+<figure><img src="screenshots/09_subscriber_pause.png" style="width:852px" alt="Рисунок 9">
+<figcaption>Рисунок 9. Остановка подписчика, INSERT во время паузы и появление строки после запуска.<span class="proves">Доказывает: пока подписчик выключен, слот неактивен и держит WAL. После запуска подписчик сам получил пропущенную строку 5.</span></figcaption></figure>
+
+<figure><img src="screenshots/10a_ddl_not_replicated.png" style="width:784px" alt="Рисунок 10а">
+<figcaption>Рисунок 10а. Новая таблица app.audit_notes не появляется на подписчике.<span class="proves">Доказывает: CREATE TABLE на издателе логической репликацией не переносится.</span></figcaption></figure>
+
+<figure><img src="screenshots/10b_add_table_to_publication.png" style="width:756px" alt="Рисунок 10б">
+<figcaption>Рисунок 10б. Добавление app.audit_notes в публикацию и REFRESH PUBLICATION.<span class="proves">Доказывает: таблицу можно включить в репликацию, только если вручную создать структуру на подписчике, добавить таблицу в публикацию и обновить подписку. После этого сначала копируются существующие строки, затем идут новые изменения.</span></figcaption></figure>
+
+<figure><img src="screenshots/11_diagnostics.png" style="width:930px" alt="Рисунок 11">
+<figcaption>Рисунок 11. Типичные ошибки при создании подписки.<span class="proves">Доказывает: неверный хост, неверный пароль и повторное имя дают разные и понятные ошибки, а рабочая подписка и слот после неудачных попыток остаются в порядке.</span></figcaption></figure>
+
+<figure><img src="screenshots/12_drop_publication.png" style="width:863px" alt="Рисунок 12">
+<figcaption>Рисунок 12. Поведение подписчика после DROP PUBLICATION.<span class="proves">Доказывает: уже полученные данные на подписчике сохраняются, новые изменения перестают приходить, apply worker падает с ошибкой об отсутствии публикации.</span></figcaption></figure>
+
+<figure><img src="screenshots/13_cleanup.png" style="width:395px" alt="Рисунок 13">
+<figcaption>Рисунок 13. Очистка стенда.<span class="proves">Доказывает: контейнеры, тома и сеть проекта удалены, после работы на машине ничего не осталось.</span></figcaption></figure>
+
+<h2 class="pb">6. Анализ</h2>
+<h3>6.1. Задержка</h3>
+<p>Заметной задержки на этом стенде не было. По pg_stat_subscription (рисунок 8) последнее сообщение издатель отправил в 17:10:36.510402, а подписчик получил его в 17:10:36.511168, разница меньше миллисекунды. Выборка на подписчике, запущенная сразу после COMMIT на издателе (рисунок 7), уже показала новые данные. После паузы строка 5 появилась через 0.1 с после того, как вернулась команда <code>docker-compose start</code>, то есть подписчик догнал источник почти сразу после старта worker'а. Большую часть времени заняла сама загрузка контейнера, а не передача изменений.</p>
+<p>Репликация при этом асинхронная (sync_state = async): COMMIT на издателе не ждёт подписчика. На нагруженном сервере или при медленной сети разрыв может быть гораздо больше, поэтому результат я проверял повторным SELECT на подписчике, а не считал, что данные там появились мгновенно.</p>
+
+<h3>6.2. Публикация, подписка и слот</h3>
+<ul>
+  <li><b>Публикация</b> живёт на издателе и описывает, что можно реплицировать: какие таблицы и какие операции. Сама она ничего никуда не отправляет и о подписчиках не знает.</li>
+  <li><b>Подписка</b> живёт на подписчике. Она хранит строку подключения и список публикаций, запускает worker'ы, которые копируют начальные данные и применяют поток изменений.</li>
+  <li><b>Слот репликации</b> живёт на издателе и создаётся подпиской. В нём хранится позиция в WAL, до которой подписчик подтвердил получение. Пока слот существует, PostgreSQL не удаляет WAL после этой позиции.</li>
+</ul>
+
+<h3>6.3. Почему пауза подписчика ничего не сломала</h3>
+<p>INSERT строки 5 выполнялся только на издателе и был зафиксирован там как обычная локальная транзакция. Издатель не ждёт подписчика ни в момент COMMIT, ни позже, поэтому остановка подписчика никак не могла откатить эту вставку. Пока подписчик был выключен, слот products_sub стал неактивным (active = f) и удерживал WAL начиная со своей позиции: на рисунке 9 видно, что confirmed_flush_lsn остался 0/194CF00, а текущий LSN ушёл на 0/194D020. После запуска подписчик подключился к тому же слоту, издатель декодировал из сохранённого WAL всё, что накопилось после подтверждённой позиции, и отправил пропущенную строку. Поле confirmed_flush_lsn в последней выборке на рисунке 9 ещё не успело сдвинуться: подписчик подтверждает позицию периодически, а не после каждой транзакции. Сама строка к этому моменту уже была применена.</p>
+
+<h2>7. Диагностика</h2>
+<p>Ошибки из раздела 5.14 повторены на работающем стенде (рисунок 11):</p>
+<pre>docker-compose exec -T subscriber psql -U postgres -d appdb &lt;&lt;'SQL'
+CREATE SUBSCRIPTION products_sub_local
+CONNECTION 'host=localhost port=5432 dbname=appdb user=replicator password=repl_pass'
+PUBLICATION products_pub;
+SQL
+ERROR:  could not connect to the publisher: connection to server at "localhost" (::1), port 5432 failed:
+FATAL:  role "replicator" does not exist</pre>
+<table>
+  <tr><th>Симптом</th><th>Причина</th><th>Как исправить</th></tr>
+  <tr><td>role "replicator" does not exist при host=localhost</td><td>Внутри контейнера localhost означает сам подписчик. Подключение дошло до PostgreSQL подписчика, а там роли replicator нет. Это хорошо показывает, куда на самом деле уходит localhost.</td><td>Указать имя сервиса <code>host=publisher</code>, которое резолвит DNS сети Compose.</td></tr>
+  <tr><td>password authentication failed for user "replicator"</td><td>В CONNECTION неверный пароль.</td><td>Пересоздать подписку с правильным паролем или выполнить <code>ALTER SUBSCRIPTION ... CONNECTION '...'</code>.</td></tr>
+  <tr><td>subscription "products_sub" already exists</td><td>Подписка с таким именем уже есть, например после повторного запуска того же скрипта.</td><td>Проверить pg_subscription. Если подписка рабочая, ничего не делать, если нет, удалить её через DROP SUBSCRIPTION и создать заново.</td></tr>
+</table>
+<p>Каждая неудачная команда CREATE SUBSCRIPTION откатилась целиком: лишних подписок и слотов не появилось, рабочая подписка products_sub осталась включённой, а слот активным.</p>
+<p>Отдельно проверил, что будет после удаления публикации (рисунок 12):</p>
+<pre>docker-compose exec -T publisher psql -U postgres -d appdb -c "DROP PUBLICATION products_pub;"
+docker-compose exec -T publisher psql -U postgres -d appdb -c "INSERT INTO app.products VALUES (6, 'SKU-006', 'Колонки', 3900.00, 4, now());"
+docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT product_id, sku, price, stock FROM app.products ORDER BY product_id;"
+docker-compose logs --tail=4 subscriber</pre>
+<p>Строка 6 не пришла, а в журнале подписчика циклически повторяется <code>ERROR: could not receive data from WAL stream: ERROR: publication "products_pub" does not exist</code>. Чтобы восстановить работу, нужно либо пересоздать публикацию с тем же именем, либо изменить подписку командой <code>ALTER SUBSCRIPTION ... SET PUBLICATION</code>, либо удалить подписку, иначе слот на издателе будет продолжать копить WAL.</p>
+
+<h2>8. Ответы на контрольные вопросы</h2>
+<p><b>1. Почему для UPDATE и DELETE важен первичный ключ или иной replica identity?</b><br>
+В логическом потоке для UPDATE и DELETE нужно как-то указать, какую именно строку менять на подписчике. Для этого издатель пишет в WAL старое значение ключа replica identity, а подписчик по нему ищет строку у себя. По умолчанию replica identity это первичный ключ. Если ключа нет и таблица публикуется с UPDATE или DELETE, издатель просто откажется выполнять такие команды с ошибкой «does not have a replica identity». Тогда нужно задать <code>REPLICA IDENTITY USING INDEX</code> по уникальному индексу или <code>REPLICA IDENTITY FULL</code>, но во втором случае в WAL пишется вся старая строка, а подписчику приходится искать её перебором.</p>
+
+<p><b>2. Какие операции входят в публикацию по умолчанию и как ограничить их состав?</b><br>
+По умолчанию публикуются INSERT, UPDATE, DELETE и TRUNCATE, это видно по флагам pubinsert, pubupdate, pubdelete на рисунке 2 (есть ещё pubtruncate). Состав операций задаётся параметром <code>publish</code>, например <code>CREATE PUBLICATION p FOR TABLE app.products WITH (publish = 'insert, update')</code> или позже через <code>ALTER PUBLICATION ... SET (publish = '...')</code>. Начиная с PostgreSQL 15 можно ещё ограничить строки фильтром <code>WHERE</code> и столбцы списком столбцов в <code>FOR TABLE</code>.</p>
+
+<p><b>3. Чем начальное копирование отличается от последующей потоковой репликации?</b><br>
+При создании подписки слот создаётся вместе со снимком данных. Отдельный tablesync worker делает обычный COPY таблицы по этому снимку и потом догоняет изменения, накопившиеся за время копирования. Состояние этого процесса видно в pg_subscription_rel, у нас оно дошло до ready. После этого работает apply worker: он получает из слота уже не строки таблицы, а декодированные изменения транзакций и применяет их по одной транзакции в порядке фиксации. Начальное копирование выполняется один раз на таблицу (его можно отключить через <code>copy_data = false</code>), а потоковая передача идёт постоянно.</p>
+
+<p><b>4. Почему нельзя указывать localhost в CONNECTION подписки, созданной внутри контейнера?</b><br>
+Строку подключения использует процесс PostgreSQL подписчика, а он работает внутри своего контейнера. Для него localhost это сам контейнер подписчика. В диагностике это видно напрямую: подключение по localhost дошло до PostgreSQL подписчика и получило ошибку «role "replicator" does not exist», потому что такая роль есть только на издателе. Контейнеры видят друг друга по именам сервисов, поэтому правильный адрес <code>publisher:5432</code>. Порт 15433 на хосте для этого не нужен, он используется только для подключений с моей машины.</p>
+
+<p><b>5. Что произойдёт с данными на subscriber после удаления публикации на publisher?</b><br>
+Сами данные останутся: подписчик хранит обычную таблицу, и никакого удаления строк DROP PUBLICATION не вызывает. На рисунке 12 после удаления публикации на подписчике остались все четыре строки, а новая строка 6 не пришла. Подписка при этом остаётся включённой, но её apply worker при каждой попытке получить данные падает с ошибкой «publication "products_pub" does not exist» и перезапускается. Слот на издателе тоже остаётся, поэтому такую ситуацию нельзя оставлять надолго: нужно удалить или перенастроить подписку.</p>
+
+<p><b>6. Почему рост retained WAL на издателе возможен при длительной остановке подписчика?</b><br>
+Слот гарантирует подписчику, что все изменения после подтверждённой позиции будут ему доставлены. Поэтому PostgreSQL не удаляет и не перерабатывает сегменты WAL, начиная с restart_lsn слота, даже после контрольной точки. Пока подписчик выключен, позиция не двигается, а каждая новая запись на издателе добавляет WAL. В эксперименте это было видно в малом масштабе: за время остановки удерживаемый объём составил 1376 bytes. При долгом простое и активной записи каталог pg_wal может вырасти до заполнения диска. Защититься можно параметром <code>max_slot_wal_keep_size</code>: если лимит превышен, слот будет инвалидирован. Кроме того, нужно следить за pg_replication_slots и удалять слоты, которые больше не нужны.</p>
+
+<h2>9. Вывод</h2>
+<p>Связка из издателя и подписчика собрана и работает: начальное копирование перенесло три строки, транзакция с INSERT, UPDATE и DELETE полностью дошла до подписчика, хеши таблиц на обоих узлах совпали. После остановки подписчика он сам догнал источник за доли секунды после запуска, а пропущенное изменение получил из WAL, который всё это время удерживал слот на издателе. Мониторинг через pg_stat_replication, pg_replication_slots и pg_stat_subscription позволяет сравнить LSN на обеих сторонах и понять, отстаёт ли подписчик.</p>
+<p>Ограничения логической репликации, которые проявились в работе или следуют из неё:</p>
+<ol>
+  <li>DDL не переносится. Новую таблицу или изменение структуры приходится вручную повторять на подписчике, а для новой таблицы ещё и обновлять подписку (рисунки 10а и 10б).</li>
+  <li>Для UPDATE и DELETE обязателен первичный ключ или другой replica identity, иначе издатель откажется выполнять эти команды.</li>
+  <li>Последовательности, роли, права и настройки сервера не реплицируются. Это не физическая копия сервера: подписчик получает только данные выбранных таблиц.</li>
+  <li>Слот удерживает WAL, пока подписчик не подтвердит получение. Брошенный слот или долгий простой подписчика может заполнить диск издателя.</li>
+  <li>Репликация асинхронная, поэтому подписчик может отставать, и сразу читать с него свежие данные нельзя.</li>
+  <li>Таблица на подписчике остаётся доступной для записи. Если в неё писать вручную, следующее изменение с издателя может вызвать конфликт, например по первичному ключу, и применение остановится до ручного вмешательства.</li>
+</ol>
+
+<h2>Приложение. Файлы работы</h2>
+<table>
+  <tr><th>Файл</th><th>Назначение</th></tr>
+  <tr><td><code>compose.yaml</code></td><td>Описание двух сервисов, томов и healthcheck</td></tr>
+  <tr><td><code>publisher-init/01_init.sql</code></td><td>Схема, данные, роль replicator и публикация на издателе</td></tr>
+  <tr><td><code>subscriber-init/01_init.sql</code></td><td>Структура таблицы на подписчике</td></tr>
+  <tr><td><code>screenshots/*.png</code></td><td>Скриншоты с 1 по 13</td></tr>
+  <tr><td><code>screenshots/*.txt</code></td><td>Текстовые журналы команд и их вывода для каждого скриншота</td></tr>
+  <tr><td><code>report.html</code>, <code>report.pdf</code></td><td>Исходник отчёта и сам отчёт</td></tr>
+</table>
+<p>Порядок повторного запуска: <code>docker-compose up -d</code>, дождаться healthy в <code>docker-compose ps</code>, создать подписку командой из раздела 4.3, затем выполнить проверки из разделов с 4.4 по 4.7. Полная очистка: <code>docker-compose down -v</code>.</p>
+
+</body>
+</html>

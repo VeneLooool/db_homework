@@ -1,0 +1,36 @@
+$ docker-compose exec -T subscriber psql -U postgres -d appdb <<'SQL'
+CREATE TABLE app.audit_notes (
+    note_id   integer PRIMARY KEY,
+    note_text text NOT NULL
+);
+SQL
+CREATE TABLE
+$ docker-compose exec -T publisher psql -U postgres -d appdb <<'SQL'
+ALTER PUBLICATION products_pub ADD TABLE app.audit_notes;
+GRANT SELECT ON app.audit_notes TO replicator;
+SELECT pubname, schemaname, tablename FROM pg_publication_tables;
+SQL
+ALTER PUBLICATION
+GRANT
+   pubname    | schemaname |  tablename  
+--------------+------------+-------------
+ products_pub | app        | products
+ products_pub | app        | audit_notes
+(2 rows)
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "ALTER SUBSCRIPTION products_sub REFRESH PUBLICATION;"
+ALTER SUBSCRIPTION
+$ sleep 3
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.audit_notes;"
+ note_id |  note_text   
+---------+--------------
+       1 | Проверка DDL
+(1 row)
+$ docker-compose exec -T publisher psql -U postgres -d appdb -c "INSERT INTO app.audit_notes VALUES (2, 'Строка после REFRESH');"
+INSERT 0 1
+$ sleep 1
+$ docker-compose exec -T subscriber psql -U postgres -d appdb -c "SELECT * FROM app.audit_notes ORDER BY note_id;"
+ note_id |      note_text       
+---------+----------------------
+       1 | Проверка DDL
+       2 | Строка после REFRESH
+(2 rows)
