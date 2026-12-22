@@ -129,6 +129,16 @@ def load_meta():
     return meta
 
 
+def caption(name, login):
+    if name.startswith("task_") and name.endswith("_accepted"):
+        return "Задача %s: решение принято проверяющей системой sql-ex" % name[5:7]
+    if name.startswith("00_profile_rating"):
+        return "Личная статистика учётной записи %s со списком решённых задач" % login
+    if name.startswith("00_solutions_dates"):
+        return "Список решений учётной записи %s с датами принятия" % login
+    return name.replace("_", " ")
+
+
 def query(n):
     with open(os.path.join(ROOT, "queries", "task_%02d.sql" % n), encoding="utf-8") as f:
         return f.read().strip()
@@ -196,7 +206,7 @@ def main():
         for i, p in enumerate(shots, 1):
             name = os.path.splitext(os.path.basename(p))[0]
             h.append('<figure><img src="screenshots/%s"><figcaption>Рисунок %d. %s</figcaption></figure>' % (
-                os.path.basename(p), i, html.escape(name.replace("_", " "))))
+                os.path.basename(p), i, html.escape(caption(name, meta["login"]))))
     else:
         h.append('<p class="note">Скриншоты будут добавлены после отправки решений: общий рейтинг или список решённых '
                  'задач с видимой учётной записью и страницы принятия не менее пяти задач, включая задачи 28, 29 и 30.</p>')
