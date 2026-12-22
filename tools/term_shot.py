@@ -42,9 +42,12 @@ def to_lines(chunks):
     lines = []
     for kind, text in chunks:
         for i, raw in enumerate(text.split("\n")):
-            for part in wrap(raw.expandtabs(8)):
+            for j, part in enumerate(wrap(raw.expandtabs(8))):
                 if kind == "cmd":
-                    prefix = "$ " if i == 0 else "> "
+                    if j > 0:
+                        prefix = "  "
+                    else:
+                        prefix = "$ " if i == 0 else "> "
                     lines.append(("cmd", prefix + part))
                 else:
                     lines.append(("out", part))

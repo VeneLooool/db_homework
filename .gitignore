@@ -10,3 +10,4 @@
 pgdata/
 clickhouse_data/
 ~$*
+.render/
