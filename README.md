@@ -26,7 +26,9 @@
 | `05_clickhouse/` | Лабораторная 5. Витрина в ClickHouse | `compose.yaml`, `postgres-init/`, `clickhouse/`, `report.pdf`, `screenshots/` |
 | `tools/` | Общие инструменты | `term_shot.py` (скриншот команды с выводом), `html2pdf.sh`, `report.css` |
 
-Все пути в отчётах относительные. Исходники отчётов лежат рядом с PDF в виде `report.html`.
+Все пути в отчётах относительные. Исходники отчётов лежат рядом с PDF в виде `report.html`, для лабораторных есть также `report.docx` (`tools/html2docx.sh`, pandoc в Docker).
+
+Архив для сдачи со структурой из раздела 1.3 методички собирается из текущего коммита: `tools/make_archive.sh` кладёт `db_homework.zip` в `~/Downloads`.
 
 ## Порядок запуска
 
@@ -58,7 +60,7 @@ docker run --rm -v "$PWD/01_design":/w -w /w alpine:3.20 sh -c \
 
 ### Задание 3
 
-Запросы лежат в `03_sql_ex/queries/task_01.sql` .. `task_30.sql`. Статусы и даты принятия записываются в `03_sql_ex/status.tsv` (номер, статус, дата через табуляцию), скриншоты кладутся в `03_sql_ex/screenshots/`. Отчёт пересобирается так:
+Решаются рейтинговые задачи этапа SELECT № 1 .. 30. Принятые запросы лежат в `03_sql_ex/queries/task_NN.sql`, формулировки и учебные базы в `03_sql_ex/tasks.tsv`, статусы и даты в `03_sql_ex/status.tsv`, разбор сложных задач в `03_sql_ex/analysis.tsv`, скриншоты в `03_sql_ex/screenshots/`. Конструкции и охват тем генератор определяет по тексту запросов сам. Отчёт пересобирается так:
 
 ```bash
 (cd 03_sql_ex && python3 src/build_report.py && ../tools/html2pdf.sh sql_ex_report.html sql_ex_report.pdf)

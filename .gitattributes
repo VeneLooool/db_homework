@@ -1,0 +1,3 @@
+.gitignore export-ignore
+.gitattributes export-ignore
+03_sql_ex/queries_learn export-ignore
