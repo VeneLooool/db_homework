@@ -2,131 +2,116 @@
 import glob
 import html
 import os
+import re
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+TOTAL = 30
 
-PC = "Компьютерная фирма"
-SHIPS = "Корабли"
-RECYCLE = "Фирма вторсырья"
-
-TASKS = {
-    1: (PC, "SELECT, WHERE, сравнение"),
-    2: (PC, "SELECT DISTINCT, WHERE"),
-    3: (PC, "SELECT, WHERE"),
-    4: (PC, "SELECT *, WHERE"),
-    5: (PC, "WHERE, IN, AND"),
-    6: (PC, "INNER JOIN, DISTINCT"),
-    7: (PC, "INNER JOIN, UNION"),
-    8: (PC, "EXCEPT"),
-    9: (PC, "INNER JOIN, DISTINCT, псевдоним столбца"),
-    10: (PC, "скалярный подзапрос, MAX"),
-    11: (PC, "AVG"),
-    12: (PC, "AVG, WHERE"),
-    13: (PC, "INNER JOIN, AVG"),
-    14: (SHIPS, "INNER JOIN"),
-    15: (PC, "GROUP BY, HAVING, COUNT"),
-    16: (PC, "самосоединение, DISTINCT, неравенство в условии соединения"),
-    17: (PC, "INNER JOIN, скалярный подзапрос, MIN"),
-    18: (PC, "INNER JOIN, скалярный подзапрос с условием, MIN"),
-    19: (PC, "INNER JOIN, GROUP BY, AVG"),
-    20: (PC, "GROUP BY, HAVING, COUNT"),
-    21: (PC, "INNER JOIN, GROUP BY, MAX"),
-    22: (PC, "WHERE, GROUP BY, AVG"),
-    23: (PC, "INNER JOIN, INTERSECT"),
-    24: (PC, "CTE, UNION, скалярный подзапрос, MAX"),
-    25: (PC, "подзапрос в IN, вложенные скалярные подзапросы"),
-    26: (PC, "подзапрос в FROM, UNION ALL, AVG"),
-    27: (PC, "INNER JOIN, подзапрос в IN, GROUP BY, AVG"),
-    28: (PC, "подзапрос в FROM, GROUP BY, HAVING, COUNT"),
-    29: (RECYCLE, "FULL JOIN, COALESCE, обработка NULL"),
-    30: (RECYCLE, "подзапрос в FROM, UNION ALL, CASE, SUM, GROUP BY"),
-}
+FEATURES = [
+    ("DISTINCT", r"\bDISTINCT\b"),
+    ("WHERE", r"\bWHERE\b"),
+    ("BETWEEN", r"\bBETWEEN\b"),
+    ("IN", r"\bIN\s*\("),
+    ("LIKE", r"\bLIKE\b"),
+    ("NULL", r"\bNULL\b|\bCOALESCE\b|\bISNULL\b"),
+    ("ORDER BY", r"\bORDER\s+BY\b"),
+    ("INNER JOIN", r"(?<!LEFT )(?<!RIGHT )(?<!FULL )(?<!CROSS )(?<!OUTER )\bJOIN\b"),
+    ("LEFT JOIN", r"\bLEFT\s+(OUTER\s+)?JOIN\b"),
+    ("FULL JOIN", r"\bFULL\s+(OUTER\s+)?JOIN\b"),
+    ("CROSS JOIN", r"\bCROSS\s+JOIN\b"),
+    ("GROUP BY", r"\bGROUP\s+BY\b"),
+    ("HAVING", r"\bHAVING\b"),
+    ("агрегаты", r"\b(COUNT|SUM|AVG|MIN|MAX)\s*\("),
+    ("условный агрегат", r"\b(COUNT|SUM|AVG|MIN|MAX)\s*\(\s*CASE\b"),
+    ("CASE", r"\bCASE\b"),
+    ("EXISTS", r"\bEXISTS\b"),
+    ("UNION", r"\bUNION\b(?!\s+ALL)"),
+    ("UNION ALL", r"\bUNION\s+ALL\b"),
+    ("EXCEPT", r"\bEXCEPT\b"),
+    ("INTERSECT", r"\bINTERSECT\b"),
+    ("CTE", r"^\s*WITH\b"),
+    ("оконная функция", r"\bOVER\s*\("),
+]
 
 TOPICS = [
-    ("Базовая выборка", "SELECT, DISTINCT, WHERE, IN, сравнение, NULL", [1, 2, 3, 4, 5, 9, 11, 12, 22]),
-    ("Соединения", "INNER JOIN, FULL JOIN, самосоединение", [6, 7, 9, 13, 14, 16, 17, 18, 19, 21, 27, 29]),
-    ("Агрегирование", "GROUP BY, HAVING, AVG, MAX, MIN, COUNT, SUM, условный агрегат", [11, 12, 13, 15, 19, 20, 21, 22, 26, 27, 28, 30]),
-    ("Подзапросы", "скалярные, в IN, вложенные, в FROM, CTE", [10, 17, 18, 24, 25, 26, 27, 28, 30]),
-    ("Объединения и сложная логика", "UNION, UNION ALL, EXCEPT, INTERSECT, CASE", [7, 8, 23, 24, 26, 30]),
+    ("Базовая выборка", "SELECT, DISTINCT, WHERE, BETWEEN, IN, LIKE, NULL, сортировка",
+     {"DISTINCT", "WHERE", "BETWEEN", "IN", "LIKE", "NULL", "ORDER BY"}),
+    ("Соединения", "INNER JOIN, LEFT JOIN, самосоединение, соединение более двух таблиц",
+     {"INNER JOIN", "LEFT JOIN", "FULL JOIN", "CROSS JOIN", "самосоединение", "3+ таблиц"}),
+    ("Агрегирование", "GROUP BY, HAVING, условные агрегаты",
+     {"GROUP BY", "HAVING", "условный агрегат"}),
+    ("Подзапросы", "скалярные, коррелированные, EXISTS, IN, подзапросы в FROM",
+     {"подзапрос", "EXISTS", "CTE"}),
+    ("Объединения и сложная логика", "UNION/UNION ALL, EXCEPT или эквивалент, CASE, вложенные запросы",
+     {"UNION", "UNION ALL", "EXCEPT", "INTERSECT", "CASE"}),
 ]
 
-HARD = {
-    16: (
-        "Нужны пары разных моделей ПК с одинаковыми speed и ram, каждая пара один раз. "
-        "Таблица PC соединяется сама с собой по равенству speed и ram. Условие a.model > b.model "
-        "одновременно убирает пары модели с самой собой и зеркальные пары (j, i), а в первом столбце "
-        "оказывается модель с большим номером, как требует условие. DISTINCT нужен потому, что у одной "
-        "модели в PC может быть несколько строк с разными code.",
-        "Если написать a.model <> b.model, каждая пара выводится дважды, в прямом и обратном порядке, "
-        "и проверка не проходит. Если забыть DISTINCT, одна пара повторяется по числу совпавших строк code.",
-    ),
-    24: (
-        "Цены лежат в трёх таблицах с одинаковыми столбцами model и price. В CTE они объединяются "
-        "через UNION в один набор, затем скалярный подзапрос находит максимум по этому же набору, "
-        "и выбираются модели с этой ценой. CTE позволяет не повторять объединение трёх таблиц дважды.",
-        "Максимум, посчитанный отдельно для каждой таблицы, не годится: нужен максимум по всем продуктам "
-        "сразу. Поиск MAX внутри каждой из трёх частей UNION даёт лишние модели.",
-    ),
-    25: (
-        "Условие состоит из двух шагов. Сначала среди всех ПК находится минимальный объём памяти, "
-        "затем среди ПК именно с таким объёмом памяти находится максимальная скорость. Производители "
-        "ПК, у которых совпали оба значения, проверяются на то, выпускают ли они принтеры. Для этого "
-        "используются вложенные скалярные подзапросы и подзапрос в IN.",
-        "Легко взять максимальную скорость по всем ПК, а не только по ПК с минимальной памятью. "
-        "Тогда подходящих строк часто не оказывается вовсе, и результат получается пустым.",
-    ),
-    29: (
-        "В Income_o и Outcome_o на пункт и дату приходится не больше одной записи, поэтому таблицы "
-        "можно соединять напрямую по паре (point, date). FULL JOIN сохраняет дни, когда были только "
-        "приход или только расход. COALESCE берёт point и date из той таблицы, где строка есть, а "
-        "отсутствующая сумма остаётся NULL, как требует условие.",
-        "При LEFT JOIN пропадают дни, когда был только расход. Если выводить i.point и i.date без "
-        "COALESCE, в таких строках пункт и дата становятся NULL.",
-    ),
-    30: (
-        "В Income и Outcome операций за день может быть несколько, поэтому прямое соединение "
-        "перемножило бы строки и завысило суммы. Обе таблицы складываются через UNION ALL в общий "
-        "список операций с признаком kind, затем группировка по (point, date) и условный агрегат "
-        "SUM(CASE ...) раскладывают суммы по столбцам расхода и прихода. Если операций одного вида в "
-        "этот день не было, SUM по одним NULL даёт NULL.",
-        "Соединение Income и Outcome по пункту и дате до агрегации даёт декартово произведение строк "
-        "одного дня: два прихода и два расхода превращаются в четыре строки, и обе суммы удваиваются.",
-    ),
+EXTRA = {
+    "BETWEEN": ("Диапазон значений: BETWEEN",
+                "SELECT model, speed, price\nFROM PC\nWHERE price BETWEEN 400 AND 900;"),
+    "LIKE": ("Поиск по шаблону: LIKE",
+             "SELECT name, launched\nFROM Ships\nWHERE name LIKE 'R%';"),
+    "ORDER BY": ("Сортировка: ORDER BY по нескольким столбцам",
+                 "SELECT maker, model, type\nFROM Product\nORDER BY maker, type DESC, model;"),
+    "LEFT JOIN": ("LEFT JOIN и проверка на NULL: модели ПК без строки в таблице PC",
+                  "SELECT p.maker, p.model\nFROM Product AS p\nLEFT JOIN PC AS pc ON pc.model = p.model\n"
+                  "WHERE p.type = 'PC'\n  AND pc.model IS NULL;"),
+    "EXISTS": ("Коррелированный подзапрос с EXISTS: производители принтеров, которые выпускают и ПК",
+               "SELECT DISTINCT p.maker\nFROM Product AS p\nWHERE p.type = 'Printer'\n  AND EXISTS (SELECT 1\n"
+               "              FROM Product AS q\n              WHERE q.maker = p.maker\n                AND q.type = 'PC');"),
+    "EXCEPT": ("Разность множеств: EXCEPT",
+               "SELECT maker FROM Product WHERE type = 'PC'\nEXCEPT\nSELECT maker FROM Product WHERE type = 'Laptop';"),
+    "оконная функция": ("Оконная функция: место ПК по цене внутри производителя",
+                        "SELECT p.maker,\n       pc.model,\n       pc.price,\n"
+                        "       RANK() OVER (PARTITION BY p.maker ORDER BY pc.price DESC) AS price_rank\n"
+                        "FROM PC AS pc\nJOIN Product AS p ON p.model = pc.model;"),
 }
 
-EXTRA = [
-    ("Диапазон, шаблон и сортировка: BETWEEN, LIKE, ORDER BY",
-     "SELECT model, speed, cd, price\nFROM PC\nWHERE price BETWEEN 400 AND 900\n  AND cd LIKE '%4%'\nORDER BY price DESC, model;"),
-    ("Проверка на NULL и LEFT JOIN: модели из Product, для которых нет строки в PC",
-     "SELECT p.maker, p.model\nFROM Product AS p\nLEFT JOIN PC AS pc ON pc.model = p.model\nWHERE p.type = 'PC'\n  AND pc.model IS NULL\nORDER BY p.maker, p.model;"),
-    ("Оконная функция: место ПК по цене внутри производителя",
-     "SELECT p.maker,\n       pc.model,\n       pc.price,\n       RANK() OVER (PARTITION BY p.maker ORDER BY pc.price DESC) AS price_rank\nFROM PC AS pc\nJOIN Product AS p ON p.model = pc.model\nORDER BY p.maker, price_rank;"),
-    ("Соединение трёх таблиц: корабли, классы и сражения",
-     "SELECT s.name, c.country, o.battle, o.result\nFROM Ships AS s\nJOIN Classes AS c ON c.class = s.class\nJOIN Outcomes AS o ON o.ship = s.name\nORDER BY s.name, o.battle;"),
-]
 
-
-def load_status():
-    path = os.path.join(ROOT, "status.tsv")
-    status = {}
+def read_tsv(name, ncols):
+    path = os.path.join(ROOT, name)
+    rows = {}
     if os.path.exists(path):
         for line in open(path, encoding="utf-8"):
             parts = line.rstrip("\n").split("\t")
-            if len(parts) >= 2 and parts[0].isdigit():
-                status[int(parts[0])] = (parts[1], parts[2] if len(parts) > 2 else "")
-    return status
+            if parts and parts[0].isdigit():
+                parts += [""] * (ncols + 1 - len(parts))
+                rows[int(parts[0])] = parts[1:ncols + 1]
+    return rows
 
 
 def load_meta():
-    path = os.path.join(ROOT, "account.tsv")
     meta = {"login": "________", "dbms": "MS SQL Server"}
+    path = os.path.join(ROOT, "account.tsv")
     if os.path.exists(path):
         for line in open(path, encoding="utf-8"):
             if "\t" in line:
                 k, v = line.rstrip("\n").split("\t", 1)
                 meta[k] = v
     return meta
+
+
+def query(n):
+    path = os.path.join(ROOT, "queries", "task_%02d.sql" % n)
+    if not os.path.exists(path):
+        return None
+    with open(path, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+def features(sql):
+    text = re.sub(r"'[^']*'", "''", sql).upper()
+    found = [name for name, rx in FEATURES if re.search(rx, text, re.M)]
+    for segment in re.split(r"\bSELECT\b", text):
+        tables = re.findall(r"\b(?:FROM|JOIN)\s+([A-Z_][A-Z0-9_]*)", segment)
+        if len(tables) != len(set(tables)) and "самосоединение" not in found:
+            found.append("самосоединение")
+        if len(set(tables)) >= 3 and "3+ таблиц" not in found:
+            found.append("3+ таблиц")
+    if len(re.findall(r"\bSELECT\b", text)) > 1 + len(re.findall(r"\bUNION\b|\bEXCEPT\b|\bINTERSECT\b", text)):
+        found.append("подзапрос")
+    return found
 
 
 def caption(name, login):
@@ -139,16 +124,14 @@ def caption(name, login):
     return name.replace("_", " ")
 
 
-def query(n):
-    with open(os.path.join(ROOT, "queries", "task_%02d.sql" % n), encoding="utf-8") as f:
-        return f.read().strip()
-
-
 def main():
-    status = load_status()
+    status = read_tsv("status.tsv", 2)
+    tasks = read_tsv("tasks.tsv", 3)
+    analysis = read_tsv("analysis.tsv", 2)
     meta = load_meta()
-    accepted = sum(1 for n in TASKS if status.get(n, ("",))[0] == "Accepted")
+    accepted = sum(1 for n in range(1, TOTAL + 1) if status.get(n, [""])[0] == "Accepted")
     shots = sorted(glob.glob(os.path.join(ROOT, "screenshots", "*.png")))
+    feats = {n: features(query(n)) for n in range(1, TOTAL + 1) if query(n)}
 
     h = ['<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт sql-ex</title>',
          '<link rel="stylesheet" href="../tools/report.css"></head><body>',
@@ -157,49 +140,61 @@ def main():
          '<div class="mid"><h1>Практическое задание 3</h1><p>Решение 30 задач на sql-ex.ru</p></div>',
          '<div class="who"><p>Выполнил: Громов Тимофей</p><p>Группа: М8О-104СВ-26</p><p>Вариант: 1</p>'
          '<p>Учётная запись sql-ex: %s</p></div>' % html.escape(meta["login"]),
-         '<div class="bottom"><p style="text-align:center">22.12.2026</p></div></div>']
+         '<div class="bottom"><p style="text-align:center">%s</p></div></div>' % html.escape(meta.get("date", "23.12.2026"))]
 
     h.append('<h2>1. Условия выполнения</h2>')
-    h.append('<p>Решались рейтинговые задачи этапа SELECT с № 1 по № 30 под учётной записью <b>%s</b>. '
-             'Запросы отправлялись в режиме %s. Задачи используют три учебные базы sql-ex: «Компьютерная фирма» '
-             '(Product, PC, Laptop, Printer), «Корабли» (Classes, Ships, Battles, Outcomes) и «Фирма вторсырья» '
-             '(Income_o, Outcome_o, Income, Outcome).</p>' % (html.escape(meta["login"]), html.escape(meta["dbms"])))
-    h.append('<p>Перед отправкой каждый запрос проверялся на локальной копии учебных схем в PostgreSQL 16 с небольшим '
-             'набором данных, чтобы отловить синтаксические ошибки и проверить результат вручную. Тексты запросов лежат '
-             'в каталоге <code>03_sql_ex/queries</code>.</p>')
+    h.append('<p>Решались рейтинговые задачи этапа SELECT с № 1 по № 30 под учётной записью <b>%s</b>, '
+             'последовательно, в том порядке, в котором их открывает сайт. СУБД проверяющей системы: %s. '
+             'Тексты принятых запросов лежат в каталоге <code>03_sql_ex/queries</code>, по одному файлу на задачу.</p>'
+             % (html.escape(meta["login"]), html.escape(meta["dbms"])))
 
     h.append('<h2>2. Журнал задач</h2>')
     h.append('<table class="long"><tr><th>Номер задачи</th><th>Учебная база</th><th>Основные конструкции</th>'
              '<th>Статус</th><th>Дата</th></tr>')
-    for n, (db, cons) in TASKS.items():
-        st, dt = status.get(n, ("не отправлено", ""))
+    for n in range(1, TOTAL + 1):
+        db, cons, _ = tasks.get(n, ["", "", ""])
+        cons = cons or ", ".join(feats.get(n, []))
+        st, dt = status.get(n, ["не решена", ""])
         h.append('<tr><td>%02d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
-            n, db, html.escape(cons), html.escape(st), html.escape(dt)))
+            n, html.escape(db), html.escape(cons), html.escape(st), html.escape(dt)))
     h.append('</table>')
 
     h.append('<h2>3. Охват тем</h2>')
-    h.append('<table><tr><th>Тема</th><th>Конструкции</th><th>Задачи</th><th>Количество</th><th>Минимум</th></tr>')
-    for name, cons, tasks in TOPICS:
+    h.append('<table><tr><th>Тема</th><th>Что требуется</th><th>Задачи</th><th>Количество</th><th>Минимум</th></tr>')
+    covered = set()
+    for f in feats.values():
+        covered |= set(f)
+    for name, need, keys in TOPICS:
+        nums = [n for n, f in sorted(feats.items()) if keys & set(f)]
         h.append('<tr><td>%s</td><td>%s</td><td>%s</td><td>%d</td><td>6</td></tr>' % (
-            name, cons, ", ".join("%02d" % t for t in tasks), len(tasks)))
+            name, need, ", ".join("%02d" % n for n in nums) or "нет", len(nums)))
     h.append('</table>')
-    h.append('<p>BETWEEN, LIKE, сортировка ORDER BY, LEFT JOIN с IS NULL, соединение трёх таблиц и оконная функция '
-             'в задачах 1 .. 30 не требуются. Они показаны в разделе 6 отдельными запросами, которые не входят в 30 зачётных.</p>')
+    missing = [k for k in EXTRA if k not in covered]
 
     h.append('<h2 class="pb">4. Тексты запросов</h2>')
-    for n in TASKS:
-        h.append('<h3>Задача %02d</h3><pre>%s</pre>' % (n, html.escape(query(n))))
+    for n in range(1, TOTAL + 1):
+        q = query(n)
+        if q is None:
+            continue
+        stmt = tasks.get(n, ["", "", ""])[2]
+        h.append('<h3>Задача %02d</h3>' % n)
+        if stmt:
+            h.append('<p><i>%s</i></p>' % html.escape(stmt))
+        h.append('<pre>%s</pre>' % html.escape(q))
 
-    h.append('<h2 class="pb">5. Разбор пяти наиболее сложных задач</h2>')
-    for n, (algo, mistake) in HARD.items():
-        h.append('<h3>Задача %02d</h3><p><b>Алгоритм.</b> %s</p><p><b>Ошибка, которую пришлось обойти.</b> %s</p>' % (
-            n, html.escape(algo), html.escape(mistake)))
+    if analysis:
+        h.append('<h2 class="pb">5. Разбор наиболее сложных задач</h2>')
+        for n, (algo, mistake) in sorted(analysis.items()):
+            h.append('<h3>Задача %02d</h3><p><b>Алгоритм.</b> %s</p><p><b>Ошибка, найденная при решении.</b> %s</p>' % (
+                n, html.escape(algo), html.escape(mistake)))
 
-    h.append('<h2>6. Дополнительные запросы</h2>')
-    h.append('<p>Запросы показывают конструкции из минимального охвата тем, которые не встретились в задачах 1 .. 30. '
-             'Они выполняются на тех же учебных базах и в зачётные 30 задач не входят.</p>')
-    for title, sql in EXTRA:
-        h.append('<h3>%s</h3><pre>%s</pre>' % (html.escape(title), html.escape(sql)))
+    if missing:
+        h.append('<h2>6. Дополнительные запросы</h2>')
+        h.append('<p>Конструкции из минимального охвата тем, которые не встретились в зачётных задачах. '
+                 'Запросы выполняются на учебных базах sql-ex и в 30 зачётных задач не входят.</p>')
+        for k in missing:
+            title, sql = EXTRA[k]
+            h.append('<h3>%s</h3><pre>%s</pre>' % (html.escape(title), html.escape(sql)))
 
     h.append('<h2 class="pb">7. Подтверждение</h2>')
     if shots:
@@ -208,16 +203,16 @@ def main():
             h.append('<figure><img src="screenshots/%s"><figcaption>Рисунок %d. %s</figcaption></figure>' % (
                 os.path.basename(p), i, html.escape(caption(name, meta["login"]))))
     else:
-        h.append('<p class="note">Скриншоты будут добавлены после отправки решений: общий рейтинг или список решённых '
-                 'задач с видимой учётной записью и страницы принятия не менее пяти задач, включая задачи 28, 29 и 30.</p>')
+        h.append('<p class="note">Скриншоты будут добавлены после отправки решений.</p>')
 
     h.append('<h2>8. Итоговая сводка</h2>')
-    h.append('<p>Принято проверяющей системой: <b>%d из 30</b>.</p>' % accepted)
+    h.append('<p>Принято проверяющей системой: <b>%d из %d</b>.</p>' % (accepted, TOTAL))
     h.append('</body></html>')
 
     with open(os.path.join(ROOT, "sql_ex_report.html"), "w", encoding="utf-8") as f:
         f.write("\n".join(h))
-    print("accepted=%d screenshots=%d" % (accepted, len(shots)))
+    print("accepted=%d solved_files=%d screenshots=%d missing_topics=%s" % (
+        accepted, len(feats), len(shots), ",".join(missing) or "none"))
 
 
 if __name__ == "__main__":
