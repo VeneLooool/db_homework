@@ -1,0 +1,225 @@
+Null display is "(null)".
+SET TIME ZONE 'Europe/Moscow';
+SET
+==== Роли и членство ====
+SELECT rolname, rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolreplication, rolbypassrls
+FROM pg_roles
+WHERE rolname LIKE 'variant_01_%'
+ORDER BY rolname;
+      rolname      | rolcanlogin | rolsuper | rolcreaterole | rolcreatedb | rolreplication | rolbypassrls 
+-------------------+-------------+----------+---------------+-------------+----------------+--------------
+ variant_01_admin  | t           | f        | f             | f           | f              | f
+ variant_01_owner  | f           | f        | f             | f           | f              | f
+ variant_01_reader | t           | f        | f             | f           | f              | f
+ variant_01_ro     | f           | f        | f             | f           | f              | f
+ variant_01_rw     | f           | f        | f             | f           | f              | f
+ variant_01_writer | t           | f        | f             | f           | f              | f
+(6 rows)
+
+SELECT m.rolname AS member, g.rolname AS member_of
+FROM pg_auth_members AS am
+JOIN pg_roles AS m ON m.oid = am.member
+JOIN pg_roles AS g ON g.oid = am.roleid
+WHERE m.rolname LIKE 'variant_01_%'
+ORDER BY member;
+      member       |    member_of     
+-------------------+------------------
+ variant_01_admin  | variant_01_owner
+ variant_01_reader | variant_01_ro
+ variant_01_writer | variant_01_rw
+(3 rows)
+
+==== Матрица прав на таблицы через has_table_privilege ====
+SELECT r.rolname,
+       has_table_privilege(r.rolname, 'variant_01.books', 'SELECT') AS can_select,
+       has_table_privilege(r.rolname, 'variant_01.books', 'INSERT') AS can_insert,
+       has_table_privilege(r.rolname, 'variant_01.books', 'UPDATE') AS can_update,
+       has_table_privilege(r.rolname, 'variant_01.books', 'DELETE') AS can_delete,
+       has_table_privilege(r.rolname, 'variant_01.books', 'TRUNCATE') AS can_truncate,
+       has_schema_privilege(r.rolname, 'variant_01', 'CREATE') AS can_create_in_schema
+FROM pg_roles AS r
+WHERE r.rolname IN ('variant_01_admin', 'variant_01_writer', 'variant_01_reader')
+ORDER BY r.rolname;
+      rolname      | can_select | can_insert | can_update | can_delete | can_truncate | can_create_in_schema 
+-------------------+------------+------------+------------+------------+--------------+----------------------
+ variant_01_admin  | t          | t          | t          | t          | t            | t
+ variant_01_reader | t          | f          | f          | f          | f            | f
+ variant_01_writer | t          | t          | t          | t          | f            | f
+(3 rows)
+
+==== Прямые права PUBLIC в схеме variant_01 ====
+SELECT c.relname, a.privilege_type
+FROM pg_class AS c
+JOIN pg_namespace AS n ON n.oid = c.relnamespace
+CROSS JOIN LATERAL aclexplode(c.relacl) AS a
+WHERE n.nspname = 'variant_01' AND a.grantee = 0;
+ relname | privilege_type 
+---------+----------------
+(0 rows)
+
+==== reader: чтение разрешено, запись запрещена ====
+SET ROLE variant_01_reader;
+SET
+SELECT current_user;
+   current_user    
+-------------------
+ variant_01_reader
+(1 row)
+
+SELECT count(*) AS books_cnt FROM variant_01.books;
+ books_cnt 
+-----------
+        10
+(1 row)
+
+SELECT order_id, items_total, paid_total FROM variant_01.order_totals ORDER BY order_id LIMIT 3;
+ order_id | items_total | paid_total 
+----------+-------------+------------
+        1 |     1190.00 |    1190.00
+        2 |     5380.00 |    5380.00
+        3 |      960.00 |     960.00
+(3 rows)
+
+INSERT INTO variant_01.authors (full_name) VALUES ('Недопустимая запись');
+psql:/sql/04_access_checks.sql:49: ERROR:  permission denied for table authors
+UPDATE variant_01.books SET list_price = 0 WHERE isbn = '9785389000011';
+psql:/sql/04_access_checks.sql:52: ERROR:  permission denied for table books
+DELETE FROM variant_01.reviews;
+psql:/sql/04_access_checks.sql:55: ERROR:  permission denied for table reviews
+CREATE TABLE variant_01.reader_table (id integer);
+psql:/sql/04_access_checks.sql:58: ERROR:  permission denied for schema variant_01
+LINE 1: CREATE TABLE variant_01.reader_table (id integer);
+                     ^
+RESET ROLE;
+RESET
+==== writer: DML разрешён, DDL и TRUNCATE запрещены ====
+SET ROLE variant_01_writer;
+SET
+SELECT current_user;
+   current_user    
+-------------------
+ variant_01_writer
+(1 row)
+
+BEGIN;
+BEGIN
+INSERT INTO variant_01.authors (full_name, country) VALUES ('Тестовый автор', 'Россия');
+INSERT 0 1
+SELECT author_id, full_name FROM variant_01.authors ORDER BY author_id DESC LIMIT 1;
+ author_id |   full_name    
+-----------+----------------
+        11 | Тестовый автор
+(1 row)
+
+UPDATE variant_01.authors SET country = 'Беларусь' WHERE full_name = 'Тестовый автор';
+UPDATE 1
+DELETE FROM variant_01.authors WHERE full_name = 'Тестовый автор';
+DELETE 1
+ROLLBACK;
+ROLLBACK
+CREATE TABLE variant_01.writer_table (id integer);
+psql:/sql/04_access_checks.sql:78: ERROR:  permission denied for schema variant_01
+LINE 1: CREATE TABLE variant_01.writer_table (id integer);
+                     ^
+TRUNCATE variant_01.reviews;
+psql:/sql/04_access_checks.sql:81: ERROR:  permission denied for table reviews
+ALTER TABLE variant_01.books ADD COLUMN note text;
+psql:/sql/04_access_checks.sql:84: ERROR:  must be owner of table books
+DROP TABLE variant_01.payments;
+psql:/sql/04_access_checks.sql:87: ERROR:  must be owner of table payments
+SELECT setval('variant_01.authors_author_id_seq', 1000);
+psql:/sql/04_access_checks.sql:90: ERROR:  permission denied for sequence authors_author_id_seq
+RESET ROLE;
+RESET
+==== admin без SET ROLE: объект принадлежит admin, default privileges не срабатывают ====
+SET SESSION AUTHORIZATION variant_01_admin;
+SET
+SELECT session_user, current_user;
+   session_user   |   current_user   
+------------------+------------------
+ variant_01_admin | variant_01_admin
+(1 row)
+
+CREATE TABLE variant_01.tmp_admin_owned (id integer);
+CREATE TABLE
+SELECT tableowner FROM pg_tables WHERE schemaname = 'variant_01' AND tablename = 'tmp_admin_owned';
+    tableowner    
+------------------
+ variant_01_admin
+(1 row)
+
+RESET SESSION AUTHORIZATION;
+RESET
+SET ROLE variant_01_writer;
+SET
+INSERT INTO variant_01.tmp_admin_owned VALUES (1);
+psql:/sql/04_access_checks.sql:104: ERROR:  permission denied for table tmp_admin_owned
+RESET ROLE;
+RESET
+SET SESSION AUTHORIZATION variant_01_admin;
+SET
+DROP TABLE variant_01.tmp_admin_owned;
+DROP TABLE
+RESET SESSION AUTHORIZATION;
+RESET
+==== admin через SET ROLE variant_01_owner: default privileges раздают права ====
+SET SESSION AUTHORIZATION variant_01_admin;
+SET
+SET ROLE variant_01_owner;
+SET
+SELECT session_user, current_user;
+   session_user   |   current_user   
+------------------+------------------
+ variant_01_admin | variant_01_owner
+(1 row)
+
+CREATE TABLE variant_01.promo_codes (
+    promo_code_id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    code          varchar(30) NOT NULL UNIQUE,
+    discount_pct  smallint NOT NULL CHECK (discount_pct BETWEEN 1 AND 90)
+);
+CREATE TABLE
+SELECT tableowner FROM pg_tables WHERE schemaname = 'variant_01' AND tablename = 'promo_codes';
+    tableowner    
+------------------
+ variant_01_owner
+(1 row)
+
+RESET ROLE;
+RESET
+RESET SESSION AUTHORIZATION;
+RESET
+SET ROLE variant_01_writer;
+SET
+INSERT INTO variant_01.promo_codes (code, discount_pct) VALUES ('WINTER10', 10);
+INSERT 0 1
+RESET ROLE;
+RESET
+SET ROLE variant_01_reader;
+SET
+SELECT code, discount_pct FROM variant_01.promo_codes;
+   code   | discount_pct 
+----------+--------------
+ WINTER10 |           10
+(1 row)
+
+DELETE FROM variant_01.promo_codes;
+psql:/sql/04_access_checks.sql:135: ERROR:  permission denied for table promo_codes
+RESET ROLE;
+RESET
+SET SESSION AUTHORIZATION variant_01_admin;
+SET
+SET ROLE variant_01_owner;
+SET
+DROP TABLE variant_01.promo_codes;
+DROP TABLE
+RESET ROLE;
+RESET
+RESET SESSION AUTHORIZATION;
+RESET
+SELECT session_user, current_user;
+ session_user | current_user 
+--------------+--------------
+ postgres     | postgres
+(1 row)
+

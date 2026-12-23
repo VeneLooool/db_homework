@@ -12,3 +12,5 @@ clickhouse_data/
 ~$*
 .render/
 .handoff/
+!02_sql/logs/
+!02_sql/logs/*.log

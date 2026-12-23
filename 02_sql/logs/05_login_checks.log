@@ -1,0 +1,23 @@
+host all all all scram-sha-256
+$ PGPASSWORD=Owner_Example_2026 psql -h <container-ip> -U variant_01_admin -d course_db -c "SELECT session_user, current_user, current_setting('search_path') AS search_path"
+   session_user   |   current_user   |    search_path     
+------------------+------------------+--------------------
+ variant_01_admin | variant_01_owner | variant_01, public
+(1 row)
+
+$ PGPASSWORD=Writer_Example_2026 psql -h <container-ip> -U variant_01_writer -d course_db -c "SELECT session_user, current_user, current_setting('search_path') AS search_path"
+   session_user    |   current_user    |    search_path     
+-------------------+-------------------+--------------------
+ variant_01_writer | variant_01_writer | variant_01, public
+(1 row)
+
+$ PGPASSWORD=Reader_Example_2026 psql -h <container-ip> -U variant_01_reader -d course_db -c "SELECT session_user, current_user, current_setting('search_path') AS search_path"
+   session_user    |   current_user    |    search_path     
+-------------------+-------------------+--------------------
+ variant_01_reader | variant_01_reader | variant_01, public
+(1 row)
+
+$ PGPASSWORD=wrong_password psql -h <container-ip> -U variant_01_reader -d course_db -c "SELECT session_user, current_user, current_setting('search_path') AS search_path"
+psql: error: connection to server at "172.17.0.2", port 5432 failed: FATAL:  password authentication failed for user "variant_01_reader"
+$ PGPASSWORD=Owner_Example_2026 psql -h <container-ip> -U variant_01_owner -d course_db -c "SELECT session_user, current_user, current_setting('search_path') AS search_path"
+psql: error: connection to server at "172.17.0.2", port 5432 failed: FATAL:  password authentication failed for user "variant_01_owner"
