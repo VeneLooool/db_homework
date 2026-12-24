@@ -13,7 +13,6 @@
 | PostgreSQL | образ `postgres:16` (16.16) |
 | ClickHouse | образ `clickhouse/clickhouse-server:24.8` |
 | Graphviz | 9.0.0 в контейнере `alpine:3.20`, для ER-диаграммы |
-| Google Chrome | headless, для PDF и скриншотов терминала |
 
 ## Структура
 
