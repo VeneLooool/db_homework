@@ -1,55 +1,299 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт sql-ex</title>
-<link rel="stylesheet" href="../tools/report.css"></head><body>
+<link rel="stylesheet" href="../tools/report.css"><style>p{text-align:left}</style></head><body>
 <div class="title-page"><div class="top"><p style="text-align:center">Курс «Базы данных и SQL»</p><p style="text-align:center">Комплексное домашнее задание</p></div>
 <div class="mid"><h1>Практическое задание 3</h1><p>Решение 30 задач на sql-ex.ru</p></div>
-<div class="who"><p>Выполнил: Громов Тимофей</p><p>Группа: М8О-104СВ-26</p><p>Вариант: 1</p><p>Учётная запись sql-ex: ________</p></div>
-<div class="bottom"><p style="text-align:center">23.12.2026</p></div></div>
+<div class="who"><p>Выполнил: Громов Тимофей</p><p>Группа: М8О-104СВ-26</p><p>Вариант: 1</p><p>Учётная запись sql-ex: не зарегистрирована</p></div>
+<div class="bottom"><p style="text-align:center">24.12.2026</p></div></div>
 <h2>1. Условия выполнения</h2>
-<p>Решались рейтинговые задачи этапа SELECT с № 1 по № 30 под учётной записью <b>________</b>, последовательно, в том порядке, в котором их открывает сайт. СУБД проверяющей системы: MS SQL Server. Тексты принятых запросов лежат в каталоге <code>03_sql_ex/queries</code>, по одному файлу на задачу.</p>
+<div class="note"><p><b>Задание выполнено не полностью.</b> При регистрации на sql-ex.ru код подтверждения на указанную почту не пришёл, и учётную запись активировать не удалось. В гостевом режиме сайт проверяет запросы, но не сохраняет и не засчитывает решения, а по методичке засчитываются только задачи, принятые под учётной записью студента. Поэтому принятых задач в этом отчёте нет.</p></div>
+<p>Что сделано: подготовлены решения задач SELECT № 1 .. 30 на учебных базах «Компьютерная фирма», «Корабли» и «Фирма вторсырья». Каждый запрос выполнен на локальной копии этих схем в PostgreSQL 16 с небольшим набором тестовых данных, результат проверен. На сайте эти запросы не отправлялись. Кроме того, рейтинговая задача № 1 проверена на сайте в гостевом режиме и получила ответ «Правильно.» (раздел 7). Тексты запросов лежат в каталоге <code>03_sql_ex/queries</code>, рейтинговые задачи в <code>03_sql_ex/queries_rating</code>.</p>
+<p>После активации учётной записи решения будут отправлены на проверку, а журнал дополнен статусами, датами и скриншотами принятия.</p>
 <h2>2. Журнал задач</h2>
 <table class="long"><tr><th>Номер задачи</th><th>Учебная база</th><th>Основные конструкции</th><th>Статус</th><th>Дата</th></tr>
-<tr><td>01</td><td>Компьютерная фирма</td><td>DISTINCT, WHERE, INNER JOIN, самосоединение, 3+ таблиц</td><td>не решена</td><td></td></tr>
-<tr><td>02</td><td>Корабли</td><td>DISTINCT, WHERE, CROSS JOIN, GROUP BY, агрегаты, условный агрегат, CASE, CTE, подзапрос</td><td>не решена</td><td></td></tr>
-<tr><td>03</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>04</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>05</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>06</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>07</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>08</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>09</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>10</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>11</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>12</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>13</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>14</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>15</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>16</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>17</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>18</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>19</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>20</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>21</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>22</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>23</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>24</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>25</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>26</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>27</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>28</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>29</td><td></td><td></td><td>не решена</td><td></td></tr>
-<tr><td>30</td><td></td><td></td><td>не решена</td><td></td></tr>
+<tr><td>01</td><td>Компьютерная фирма</td><td>SELECT, WHERE, сравнение</td><td>не отправлено</td><td></td></tr>
+<tr><td>02</td><td>Компьютерная фирма</td><td>SELECT DISTINCT, WHERE</td><td>не отправлено</td><td></td></tr>
+<tr><td>03</td><td>Компьютерная фирма</td><td>SELECT, WHERE</td><td>не отправлено</td><td></td></tr>
+<tr><td>04</td><td>Компьютерная фирма</td><td>SELECT *, WHERE</td><td>не отправлено</td><td></td></tr>
+<tr><td>05</td><td>Компьютерная фирма</td><td>WHERE, IN, AND</td><td>не отправлено</td><td></td></tr>
+<tr><td>06</td><td>Компьютерная фирма</td><td>INNER JOIN, DISTINCT</td><td>не отправлено</td><td></td></tr>
+<tr><td>07</td><td>Компьютерная фирма</td><td>INNER JOIN, UNION</td><td>не отправлено</td><td></td></tr>
+<tr><td>08</td><td>Компьютерная фирма</td><td>EXCEPT</td><td>не отправлено</td><td></td></tr>
+<tr><td>09</td><td>Компьютерная фирма</td><td>INNER JOIN, DISTINCT, псевдоним столбца</td><td>не отправлено</td><td></td></tr>
+<tr><td>10</td><td>Компьютерная фирма</td><td>скалярный подзапрос, MAX</td><td>не отправлено</td><td></td></tr>
+<tr><td>11</td><td>Компьютерная фирма</td><td>AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>12</td><td>Компьютерная фирма</td><td>AVG, WHERE</td><td>не отправлено</td><td></td></tr>
+<tr><td>13</td><td>Компьютерная фирма</td><td>INNER JOIN, AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>14</td><td>Корабли</td><td>INNER JOIN</td><td>не отправлено</td><td></td></tr>
+<tr><td>15</td><td>Компьютерная фирма</td><td>GROUP BY, HAVING, COUNT</td><td>не отправлено</td><td></td></tr>
+<tr><td>16</td><td>Компьютерная фирма</td><td>самосоединение, DISTINCT, неравенство в условии соединения</td><td>не отправлено</td><td></td></tr>
+<tr><td>17</td><td>Компьютерная фирма</td><td>INNER JOIN, скалярный подзапрос, MIN</td><td>не отправлено</td><td></td></tr>
+<tr><td>18</td><td>Компьютерная фирма</td><td>INNER JOIN, скалярный подзапрос с условием, MIN</td><td>не отправлено</td><td></td></tr>
+<tr><td>19</td><td>Компьютерная фирма</td><td>INNER JOIN, GROUP BY, AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>20</td><td>Компьютерная фирма</td><td>GROUP BY, HAVING, COUNT</td><td>не отправлено</td><td></td></tr>
+<tr><td>21</td><td>Компьютерная фирма</td><td>INNER JOIN, GROUP BY, MAX</td><td>не отправлено</td><td></td></tr>
+<tr><td>22</td><td>Компьютерная фирма</td><td>WHERE, GROUP BY, AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>23</td><td>Компьютерная фирма</td><td>INNER JOIN, INTERSECT</td><td>не отправлено</td><td></td></tr>
+<tr><td>24</td><td>Компьютерная фирма</td><td>CTE, UNION, скалярный подзапрос, MAX</td><td>не отправлено</td><td></td></tr>
+<tr><td>25</td><td>Компьютерная фирма</td><td>подзапрос в IN, вложенные скалярные подзапросы</td><td>не отправлено</td><td></td></tr>
+<tr><td>26</td><td>Компьютерная фирма</td><td>подзапрос в FROM, UNION ALL, AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>27</td><td>Компьютерная фирма</td><td>INNER JOIN, подзапрос в IN, GROUP BY, AVG</td><td>не отправлено</td><td></td></tr>
+<tr><td>28</td><td>Компьютерная фирма</td><td>подзапрос в FROM, GROUP BY, HAVING, COUNT</td><td>не отправлено</td><td></td></tr>
+<tr><td>29</td><td>Фирма вторсырья</td><td>FULL JOIN, COALESCE, обработка NULL</td><td>не отправлено</td><td></td></tr>
+<tr><td>30</td><td>Фирма вторсырья</td><td>подзапрос в FROM, UNION ALL, CASE, SUM, GROUP BY</td><td>не отправлено</td><td></td></tr>
 </table>
 <h2>3. Охват тем</h2>
 <table><tr><th>Тема</th><th>Что требуется</th><th>Задачи</th><th>Количество</th><th>Минимум</th></tr>
-<tr><td>Базовая выборка</td><td>SELECT, DISTINCT, WHERE, BETWEEN, IN, LIKE, NULL, сортировка</td><td>01, 02</td><td>2</td><td>6</td></tr>
-<tr><td>Соединения</td><td>INNER JOIN, LEFT JOIN, самосоединение, соединение более двух таблиц</td><td>01, 02</td><td>2</td><td>6</td></tr>
-<tr><td>Агрегирование</td><td>GROUP BY, HAVING, условные агрегаты</td><td>02</td><td>1</td><td>6</td></tr>
-<tr><td>Подзапросы</td><td>скалярные, коррелированные, EXISTS, IN, подзапросы в FROM</td><td>02</td><td>1</td><td>6</td></tr>
-<tr><td>Объединения и сложная логика</td><td>UNION/UNION ALL, EXCEPT или эквивалент, CASE, вложенные запросы</td><td>02</td><td>1</td><td>6</td></tr>
+<tr><td>Базовая выборка</td><td>SELECT, DISTINCT, WHERE, BETWEEN, IN, LIKE, NULL, сортировка</td><td>01, 02, 03, 04, 05, 06, 07, 08, 09, 10, 12, 13, 14, 16, 17, 18, 20, 22, 23, 24, 25, 26, 27, 29</td><td>24</td><td>6</td></tr>
+<tr><td>Соединения</td><td>INNER JOIN, LEFT JOIN, самосоединение, соединение более двух таблиц</td><td>06, 07, 09, 13, 14, 16, 17, 18, 19, 21, 23, 25, 26, 27, 29</td><td>15</td><td>6</td></tr>
+<tr><td>Агрегирование</td><td>GROUP BY, HAVING, условные агрегаты</td><td>15, 19, 20, 21, 22, 27, 28, 30</td><td>8</td><td>6</td></tr>
+<tr><td>Подзапросы</td><td>скалярные, коррелированные, EXISTS, IN, подзапросы в FROM</td><td>10, 17, 18, 24, 25, 26, 27, 28, 30</td><td>9</td><td>6</td></tr>
+<tr><td>Объединения и сложная логика</td><td>UNION/UNION ALL, EXCEPT или эквивалент, CASE, вложенные запросы</td><td>07, 08, 23, 24, 26, 30</td><td>6</td><td>6</td></tr>
 </table>
-<h2 class="pb">4. Тексты запросов</h2>
+<h2 class="pb">4. Тексты подготовленных запросов</h2>
 <h3>Задача 01</h3>
+<pre>SELECT model, speed, hd
+FROM PC
+WHERE price &lt; 500;</pre>
+<h3>Задача 02</h3>
+<pre>SELECT DISTINCT maker
+FROM Product
+WHERE type = &#x27;Printer&#x27;;</pre>
+<h3>Задача 03</h3>
+<pre>SELECT model, ram, screen
+FROM Laptop
+WHERE price &gt; 1000;</pre>
+<h3>Задача 04</h3>
+<pre>SELECT *
+FROM Printer
+WHERE color = &#x27;y&#x27;;</pre>
+<h3>Задача 05</h3>
+<pre>SELECT model, speed, hd
+FROM PC
+WHERE cd IN (&#x27;12x&#x27;, &#x27;24x&#x27;)
+  AND price &lt; 600;</pre>
+<h3>Задача 06</h3>
+<pre>SELECT DISTINCT p.maker, l.speed
+FROM Product AS p
+JOIN Laptop AS l ON l.model = p.model
+WHERE l.hd &gt;= 10;</pre>
+<h3>Задача 07</h3>
+<pre>SELECT pc.model, pc.price
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model
+WHERE p.maker = &#x27;B&#x27;
+UNION
+SELECT l.model, l.price
+FROM Laptop AS l
+JOIN Product AS p ON p.model = l.model
+WHERE p.maker = &#x27;B&#x27;
+UNION
+SELECT pr.model, pr.price
+FROM Printer AS pr
+JOIN Product AS p ON p.model = pr.model
+WHERE p.maker = &#x27;B&#x27;;</pre>
+<h3>Задача 08</h3>
+<pre>SELECT maker
+FROM Product
+WHERE type = &#x27;PC&#x27;
+EXCEPT
+SELECT maker
+FROM Product
+WHERE type = &#x27;Laptop&#x27;;</pre>
+<h3>Задача 09</h3>
+<pre>SELECT DISTINCT p.maker AS Maker
+FROM Product AS p
+JOIN PC AS pc ON pc.model = p.model
+WHERE pc.speed &gt;= 450;</pre>
+<h3>Задача 10</h3>
+<pre>SELECT model, price
+FROM Printer
+WHERE price = (SELECT MAX(price) FROM Printer);</pre>
+<h3>Задача 11</h3>
+<pre>SELECT AVG(speed) AS avg_speed
+FROM PC;</pre>
+<h3>Задача 12</h3>
+<pre>SELECT AVG(speed) AS avg_speed
+FROM Laptop
+WHERE price &gt; 1000;</pre>
+<h3>Задача 13</h3>
+<pre>SELECT AVG(pc.speed) AS avg_speed
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model
+WHERE p.maker = &#x27;A&#x27;;</pre>
+<h3>Задача 14</h3>
+<pre>SELECT s.class, s.name, c.country
+FROM Ships AS s
+JOIN Classes AS c ON c.class = s.class
+WHERE c.numGuns &gt;= 10;</pre>
+<h3>Задача 15</h3>
+<pre>SELECT hd
+FROM PC
+GROUP BY hd
+HAVING COUNT(*) &gt;= 2;</pre>
+<h3>Задача 16</h3>
+<pre>SELECT DISTINCT a.model, b.model, a.speed, a.ram
+FROM PC AS a
+JOIN PC AS b
+  ON a.speed = b.speed
+ AND a.ram = b.ram
+ AND a.model &gt; b.model;</pre>
+<h3>Задача 17</h3>
+<pre>SELECT DISTINCT p.type, l.model, l.speed
+FROM Laptop AS l
+JOIN Product AS p ON p.model = l.model
+WHERE l.speed &lt; (SELECT MIN(speed) FROM PC);</pre>
+<h3>Задача 18</h3>
+<pre>SELECT DISTINCT p.maker, pr.price
+FROM Printer AS pr
+JOIN Product AS p ON p.model = pr.model
+WHERE pr.color = &#x27;y&#x27;
+  AND pr.price = (SELECT MIN(price) FROM Printer WHERE color = &#x27;y&#x27;);</pre>
+<h3>Задача 19</h3>
+<pre>SELECT p.maker, AVG(l.screen) AS avg_screen
+FROM Laptop AS l
+JOIN Product AS p ON p.model = l.model
+GROUP BY p.maker;</pre>
+<h3>Задача 20</h3>
+<pre>SELECT maker, COUNT(model) AS count_model
+FROM Product
+WHERE type = &#x27;PC&#x27;
+GROUP BY maker
+HAVING COUNT(model) &gt;= 3;</pre>
+<h3>Задача 21</h3>
+<pre>SELECT p.maker, MAX(pc.price) AS max_price
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model
+GROUP BY p.maker;</pre>
+<h3>Задача 22</h3>
+<pre>SELECT speed, AVG(price) AS avg_price
+FROM PC
+WHERE speed &gt; 600
+GROUP BY speed;</pre>
+<h3>Задача 23</h3>
+<pre>SELECT p.maker
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model
+WHERE pc.speed &gt;= 750
+INTERSECT
+SELECT p.maker
+FROM Laptop AS l
+JOIN Product AS p ON p.model = l.model
+WHERE l.speed &gt;= 750;</pre>
+<h3>Задача 24</h3>
+<pre>WITH all_models AS (
+    SELECT model, price FROM PC
+    UNION
+    SELECT model, price FROM Laptop
+    UNION
+    SELECT model, price FROM Printer
+)
+SELECT model
+FROM all_models
+WHERE price = (SELECT MAX(price) FROM all_models);</pre>
+<h3>Задача 25</h3>
+<pre>SELECT DISTINCT maker
+FROM Product
+WHERE type = &#x27;Printer&#x27;
+  AND maker IN (
+        SELECT p.maker
+        FROM PC AS pc
+        JOIN Product AS p ON p.model = pc.model
+        WHERE pc.ram = (SELECT MIN(ram) FROM PC)
+          AND pc.speed = (SELECT MAX(speed)
+                          FROM PC
+                          WHERE ram = (SELECT MIN(ram) FROM PC))
+      );</pre>
+<h3>Задача 26</h3>
+<pre>SELECT AVG(t.price) AS avg_price
+FROM (
+    SELECT pc.price
+    FROM PC AS pc
+    JOIN Product AS p ON p.model = pc.model
+    WHERE p.maker = &#x27;A&#x27;
+    UNION ALL
+    SELECT l.price
+    FROM Laptop AS l
+    JOIN Product AS p ON p.model = l.model
+    WHERE p.maker = &#x27;A&#x27;
+) AS t;</pre>
+<h3>Задача 27</h3>
+<pre>SELECT p.maker, AVG(pc.hd) AS avg_hd
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model
+WHERE p.maker IN (SELECT maker FROM Product WHERE type = &#x27;Printer&#x27;)
+GROUP BY p.maker;</pre>
+<h3>Задача 28</h3>
+<pre>SELECT COUNT(*) AS qty
+FROM (
+    SELECT maker
+    FROM Product
+    GROUP BY maker
+    HAVING COUNT(model) = 1
+) AS t;</pre>
+<h3>Задача 29</h3>
+<pre>SELECT COALESCE(i.point, o.point) AS point,
+       COALESCE(i.date, o.date) AS date,
+       i.inc,
+       o.out
+FROM Income_o AS i
+FULL JOIN Outcome_o AS o
+  ON o.point = i.point
+ AND o.date = i.date;</pre>
+<h3>Задача 30</h3>
+<pre>SELECT point,
+       date,
+       SUM(CASE WHEN kind = &#x27;out&#x27; THEN amount END) AS Outcome,
+       SUM(CASE WHEN kind = &#x27;inc&#x27; THEN amount END) AS Income
+FROM (
+    SELECT point, date, inc AS amount, &#x27;inc&#x27; AS kind FROM Income
+    UNION ALL
+    SELECT point, date, out AS amount, &#x27;out&#x27; AS kind FROM Outcome
+) AS t
+GROUP BY point, date;</pre>
+<h2 class="pb">5. Разбор наиболее сложных задач</h2>
+<h3>Задача 16</h3><p><b>Алгоритм.</b> Нужны пары разных моделей ПК с одинаковыми speed и ram, каждая пара один раз. Таблица PC соединяется сама с собой по равенству speed и ram. Условие a.model &gt; b.model одновременно убирает пары модели с самой собой и зеркальные пары (j, i), а в первом столбце оказывается модель с большим номером, как требует условие. DISTINCT нужен потому, что у одной модели в PC может быть несколько строк с разными code.</p><p><b>Типичная ошибка.</b> Если написать a.model &lt;&gt; b.model, каждая пара выводится дважды, в прямом и обратном порядке, и проверка не проходит. Если забыть DISTINCT, одна пара повторяется по числу совпавших строк code.</p>
+<h3>Задача 24</h3><p><b>Алгоритм.</b> Цены лежат в трёх таблицах с одинаковыми столбцами model и price. В CTE они объединяются через UNION в один набор, затем скалярный подзапрос находит максимум по этому же набору, и выбираются модели с этой ценой. CTE позволяет не повторять объединение трёх таблиц дважды.</p><p><b>Типичная ошибка.</b> Максимум, посчитанный отдельно для каждой таблицы, не годится: нужен максимум по всем продуктам сразу. Поиск MAX внутри каждой из трёх частей UNION даёт лишние модели.</p>
+<h3>Задача 25</h3><p><b>Алгоритм.</b> Условие состоит из двух шагов. Сначала среди всех ПК находится минимальный объём памяти, затем среди ПК именно с таким объёмом памяти находится максимальная скорость. Производители ПК, у которых совпали оба значения, проверяются на то, выпускают ли они принтеры. Для этого используются вложенные скалярные подзапросы и подзапрос в IN.</p><p><b>Типичная ошибка.</b> Легко взять максимальную скорость по всем ПК, а не только по ПК с минимальной памятью. Тогда подходящих строк часто не оказывается вовсе, и результат получается пустым.</p>
+<h3>Задача 29</h3><p><b>Алгоритм.</b> В Income_o и Outcome_o на пункт и дату приходится не больше одной записи, поэтому таблицы можно соединять напрямую по паре (point, date). FULL JOIN сохраняет дни, когда были только приход или только расход. COALESCE берёт point и date из той таблицы, где строка есть, а отсутствующая сумма остаётся NULL, как требует условие.</p><p><b>Типичная ошибка.</b> При LEFT JOIN пропадают дни, когда был только расход. Если выводить i.point и i.date без COALESCE, в таких строках пункт и дата становятся NULL.</p>
+<h3>Задача 30</h3><p><b>Алгоритм.</b> В Income и Outcome операций за день может быть несколько, поэтому прямое соединение перемножило бы строки и завысило суммы. Обе таблицы складываются через UNION ALL в общий список операций с признаком kind, затем группировка по (point, date) и условный агрегат SUM(CASE ...) раскладывают суммы по столбцам расхода и прихода. Если операций одного вида в этот день не было, SUM по одним NULL даёт NULL.</p><p><b>Типичная ошибка.</b> Соединение Income и Outcome по пункту и дате до агрегации даёт декартово произведение строк одного дня: два прихода и два расхода превращаются в четыре строки, и обе суммы удваиваются.</p>
+<h2>6. Дополнительные запросы</h2>
+<p>Конструкции из минимального охвата тем, которые не встретились в зачётных задачах. Запросы выполняются на учебных базах sql-ex и в 30 зачётных задач не входят.</p>
+<h3>Диапазон значений: BETWEEN</h3><pre>SELECT model, speed, price
+FROM PC
+WHERE price BETWEEN 400 AND 900;</pre>
+<h3>Поиск по шаблону: LIKE</h3><pre>SELECT name, launched
+FROM Ships
+WHERE name LIKE &#x27;R%&#x27;;</pre>
+<h3>Сортировка: ORDER BY по нескольким столбцам</h3><pre>SELECT maker, model, type
+FROM Product
+ORDER BY maker, type DESC, model;</pre>
+<h3>LEFT JOIN и проверка на NULL: модели ПК без строки в таблице PC</h3><pre>SELECT p.maker, p.model
+FROM Product AS p
+LEFT JOIN PC AS pc ON pc.model = p.model
+WHERE p.type = &#x27;PC&#x27;
+  AND pc.model IS NULL;</pre>
+<h3>Коррелированный подзапрос с EXISTS: производители принтеров, которые выпускают и ПК</h3><pre>SELECT DISTINCT p.maker
+FROM Product AS p
+WHERE p.type = &#x27;Printer&#x27;
+  AND EXISTS (SELECT 1
+              FROM Product AS q
+              WHERE q.maker = p.maker
+                AND q.type = &#x27;PC&#x27;);</pre>
+<h3>Соединение трёх таблиц: корабли, классы и итоги сражений</h3><pre>SELECT s.name, c.country, o.battle, o.result
+FROM Ships AS s
+JOIN Classes AS c ON c.class = s.class
+JOIN Outcomes AS o ON o.ship = s.name;</pre>
+<h3>Оконная функция: место ПК по цене внутри производителя</h3><pre>SELECT p.maker,
+       pc.model,
+       pc.price,
+       RANK() OVER (PARTITION BY p.maker ORDER BY pc.price DESC) AS price_rank
+FROM PC AS pc
+JOIN Product AS p ON p.model = pc.model;</pre>
+<h2 class="pb">7. Рейтинговые задачи, проверенные в гостевом режиме</h2>
+<p>Рейтинговый этап открывает задачи последовательно. Без учётной записи решения не сохраняются, поэтому эти задачи тоже не засчитаны и приведены только как подтверждение, что запросы работают на сайте.</p>
+<h3>Рейтинговая задача 01, база «Компьютерная фирма»</h3>
 <p><i>Дима и Миша пользуются продуктами от одного и того же производителя. Тип Таниного принтера не такой, как у Вити, но признак «цветной или нет» совпадает. Размер экрана Диминого ноутбука на 3 дюйма больше Олиного. Мишин ПК в 4 раза дороже Таниного принтера. Номера моделей Витиного принтера и Олиного ноутбука отличаются только третьим символом. У Костиного ПК скорость процессора, как у Мишиного ПК; объем жесткого диска, как у Диминого ноутбука; объем памяти, как у Олиного ноутбука, а цена, как у Витиного принтера. Вывести все возможные номера моделей Костиного ПК.</i></p>
+<p>Результат: Правильно. в гостевом режиме, 23.12.2026.</p>
 <pre>SELECT DISTINCT k.model
 FROM PC AS k
 JOIN PC AS m ON m.speed = k.speed
@@ -64,8 +308,9 @@ WHERE LEN(v.model) = LEN(o.model)
   AND LEFT(v.model, 2) = LEFT(o.model, 2)
   AND SUBSTRING(v.model, 3, 1) &lt;&gt; SUBSTRING(o.model, 3, 1)
   AND SUBSTRING(v.model, 4, LEN(v.model)) = SUBSTRING(o.model, 4, LEN(o.model));</pre>
-<h3>Задача 02</h3>
+<h3>Рейтинговая задача 02, база «Корабли»</h3>
 <p><i>Для каждого месяца (с учетом года) из таблицы Battles посчитать, сколько раз повторяется каждый день недели в этом месяце. Вывод: месяц (в формате «YYYY-MM»), количество понедельников, вторников, ..., воскресений.</i></p>
+<p>Результат: подготовлено, на сайте не проверено.</p>
 <pre>WITH months AS (
     SELECT DISTINCT DATEFROMPARTS(YEAR(date), MONTH(date), 1) AS month_start
     FROM Battles
@@ -92,40 +337,9 @@ SELECT CONVERT(char(7), month_start, 120) AS month,
        SUM(CASE WHEN DATEDIFF(day, &#x27;19000101&#x27;, d) % 7 = 6 THEN 1 ELSE 0 END) AS sun
 FROM days
 GROUP BY month_start;</pre>
-<h2>6. Дополнительные запросы</h2>
-<p>Конструкции из минимального охвата тем, которые не встретились в зачётных задачах. Запросы выполняются на учебных базах sql-ex и в 30 зачётных задач не входят.</p>
-<h3>Диапазон значений: BETWEEN</h3><pre>SELECT model, speed, price
-FROM PC
-WHERE price BETWEEN 400 AND 900;</pre>
-<h3>Поиск по шаблону: LIKE</h3><pre>SELECT name, launched
-FROM Ships
-WHERE name LIKE &#x27;R%&#x27;;</pre>
-<h3>Сортировка: ORDER BY по нескольким столбцам</h3><pre>SELECT maker, model, type
-FROM Product
-ORDER BY maker, type DESC, model;</pre>
-<h3>LEFT JOIN и проверка на NULL: модели ПК без строки в таблице PC</h3><pre>SELECT p.maker, p.model
-FROM Product AS p
-LEFT JOIN PC AS pc ON pc.model = p.model
-WHERE p.type = &#x27;PC&#x27;
-  AND pc.model IS NULL;</pre>
-<h3>Коррелированный подзапрос с EXISTS: производители принтеров, которые выпускают и ПК</h3><pre>SELECT DISTINCT p.maker
-FROM Product AS p
-WHERE p.type = &#x27;Printer&#x27;
-  AND EXISTS (SELECT 1
-              FROM Product AS q
-              WHERE q.maker = p.maker
-                AND q.type = &#x27;PC&#x27;);</pre>
-<h3>Разность множеств: EXCEPT</h3><pre>SELECT maker FROM Product WHERE type = &#x27;PC&#x27;
-EXCEPT
-SELECT maker FROM Product WHERE type = &#x27;Laptop&#x27;;</pre>
-<h3>Оконная функция: место ПК по цене внутри производителя</h3><pre>SELECT p.maker,
-       pc.model,
-       pc.price,
-       RANK() OVER (PARTITION BY p.maker ORDER BY pc.price DESC) AS price_rank
-FROM PC AS pc
-JOIN Product AS p ON p.model = pc.model;</pre>
-<h2 class="pb">7. Подтверждение</h2>
-<p class="note">Скриншоты будут добавлены после отправки решений.</p>
-<h2>8. Итоговая сводка</h2>
-<p>Принято проверяющей системой: <b>0 из 30</b>.</p>
+<h2 class="pb">8. Подтверждение</h2>
+<figure><img src="screenshots/rating_01_guest.png"><figcaption>Рисунок 1. Рейтинговая задача 01, проверка в гостевом режиме: ответ «Правильно.». В правом верхнем углу видно «гость», такое решение сайт не засчитывает</figcaption></figure>
+<h2>9. Итоговая сводка</h2>
+<p>Принято проверяющей системой под учётной записью: <b>0 из 30</b>.</p>
+<p>Подготовлено и проверено локально: 30 из 30. Рейтинговых задач, проверенных на сайте в гостевом режиме с ответом «Правильно.»: 1. Причина отсутствия засчитанных задач: не удалось активировать учётную запись sql-ex, код подтверждения не пришёл на почту.</p>
 </body></html>

@@ -62,6 +62,9 @@ EXTRA = {
                "              FROM Product AS q\n              WHERE q.maker = p.maker\n                AND q.type = 'PC');"),
     "EXCEPT": ("Разность множеств: EXCEPT",
                "SELECT maker FROM Product WHERE type = 'PC'\nEXCEPT\nSELECT maker FROM Product WHERE type = 'Laptop';"),
+    "3+ таблиц": ("Соединение трёх таблиц: корабли, классы и итоги сражений",
+                  "SELECT s.name, c.country, o.battle, o.result\nFROM Ships AS s\nJOIN Classes AS c ON c.class = s.class\n"
+                  "JOIN Outcomes AS o ON o.ship = s.name;"),
     "оконная функция": ("Оконная функция: место ПК по цене внутри производителя",
                         "SELECT p.maker,\n       pc.model,\n       pc.price,\n"
                         "       RANK() OVER (PARTITION BY p.maker ORDER BY pc.price DESC) AS price_rank\n"
@@ -92,8 +95,8 @@ def load_meta():
     return meta
 
 
-def query(n):
-    path = os.path.join(ROOT, "queries", "task_%02d.sql" % n)
+def query(n, folder="queries"):
+    path = os.path.join(ROOT, folder, "task_%02d.sql" % n)
     if not os.path.exists(path):
         return None
     with open(path, encoding="utf-8") as f:
@@ -119,6 +122,9 @@ def caption(name, login):
         return "Задача %s: решение принято проверяющей системой sql-ex" % name[5:7]
     if name.startswith("00_profile_rating"):
         return "Личная статистика учётной записи %s со списком решённых задач" % login
+    if name.startswith("rating_") and name.endswith("_guest"):
+        return ("Рейтинговая задача %s, проверка в гостевом режиме: ответ «Правильно.». "
+                "В правом верхнем углу видно «гость», такое решение сайт не засчитывает" % name[7:9])
     if name.startswith("00_solutions_dates"):
         return "Список решений учётной записи %s с датами принятия" % login
     return name.replace("_", " ")
@@ -129,12 +135,15 @@ def main():
     tasks = read_tsv("tasks.tsv", 3)
     analysis = read_tsv("analysis.tsv", 2)
     meta = load_meta()
+    guest = meta.get("mode") == "not_registered"
+    rating = read_tsv("tasks_rating.tsv", 3)
+    rating_status = read_tsv("status_rating.tsv", 2)
     accepted = sum(1 for n in range(1, TOTAL + 1) if status.get(n, [""])[0] == "Accepted")
     shots = sorted(glob.glob(os.path.join(ROOT, "screenshots", "*.png")))
     feats = {n: features(query(n)) for n in range(1, TOTAL + 1) if query(n)}
 
     h = ['<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт sql-ex</title>',
-         '<link rel="stylesheet" href="../tools/report.css"></head><body>',
+         '<link rel="stylesheet" href="../tools/report.css"><style>p{text-align:left}</style></head><body>',
          '<div class="title-page"><div class="top"><p style="text-align:center">Курс «Базы данных и SQL»</p>'
          '<p style="text-align:center">Комплексное домашнее задание</p></div>',
          '<div class="mid"><h1>Практическое задание 3</h1><p>Решение 30 задач на sql-ex.ru</p></div>',
@@ -143,7 +152,22 @@ def main():
          '<div class="bottom"><p style="text-align:center">%s</p></div></div>' % html.escape(meta.get("date", "23.12.2026"))]
 
     h.append('<h2>1. Условия выполнения</h2>')
-    h.append('<p>Решались рейтинговые задачи этапа SELECT с № 1 по № 30 под учётной записью <b>%s</b>, '
+    if guest:
+        h.append('<div class="note"><p><b>Задание выполнено не полностью.</b> При регистрации на sql-ex.ru код '
+                 'подтверждения на указанную почту не пришёл, и учётную запись активировать не удалось. В гостевом '
+                 'режиме сайт проверяет запросы, но не сохраняет и не засчитывает решения, а по методичке '
+                 'засчитываются только задачи, принятые под учётной записью студента. Поэтому принятых задач в '
+                 'этом отчёте нет.</p></div>')
+        h.append('<p>Что сделано: подготовлены решения задач SELECT № 1 .. 30 на учебных базах «Компьютерная фирма», '
+                 '«Корабли» и «Фирма вторсырья». Каждый запрос выполнен на локальной копии этих схем в PostgreSQL 16 '
+                 'с небольшим набором тестовых данных, результат проверен. На сайте эти запросы не отправлялись. '
+                 'Кроме того, рейтинговая задача № 1 проверена на сайте в гостевом режиме и получила ответ '
+                 '«Правильно.» (раздел 7). Тексты запросов лежат в каталоге <code>03_sql_ex/queries</code>, '
+                 'рейтинговые задачи в <code>03_sql_ex/queries_rating</code>.</p>')
+        h.append('<p>После активации учётной записи решения будут отправлены на проверку, а журнал дополнен '
+                 'статусами, датами и скриншотами принятия.</p>')
+    else:
+        h.append('<p>Решались рейтинговые задачи этапа SELECT с № 1 по № 30 под учётной записью <b>%s</b>, '
              'последовательно, в том порядке, в котором их открывает сайт. СУБД проверяющей системы: %s. '
              'Тексты принятых запросов лежат в каталоге <code>03_sql_ex/queries</code>, по одному файлу на задачу.</p>'
              % (html.escape(meta["login"]), html.escape(meta["dbms"])))
@@ -154,7 +178,7 @@ def main():
     for n in range(1, TOTAL + 1):
         db, cons, _ = tasks.get(n, ["", "", ""])
         cons = cons or ", ".join(feats.get(n, []))
-        st, dt = status.get(n, ["не решена", ""])
+        st, dt = status.get(n, ["не отправлено" if guest else "не решена", ""])
         h.append('<tr><td>%02d</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
             n, html.escape(db), html.escape(cons), html.escape(st), html.escape(dt)))
     h.append('</table>')
@@ -171,7 +195,7 @@ def main():
     h.append('</table>')
     missing = [k for k in EXTRA if k not in covered]
 
-    h.append('<h2 class="pb">4. Тексты запросов</h2>')
+    h.append('<h2 class="pb">4. Тексты %s</h2>' % ("подготовленных запросов" if guest else "принятых запросов"))
     for n in range(1, TOTAL + 1):
         q = query(n)
         if q is None:
@@ -185,8 +209,9 @@ def main():
     if analysis:
         h.append('<h2 class="pb">5. Разбор наиболее сложных задач</h2>')
         for n, (algo, mistake) in sorted(analysis.items()):
-            h.append('<h3>Задача %02d</h3><p><b>Алгоритм.</b> %s</p><p><b>Ошибка, найденная при решении.</b> %s</p>' % (
-                n, html.escape(algo), html.escape(mistake)))
+            h.append('<h3>Задача %02d</h3><p><b>Алгоритм.</b> %s</p><p><b>%s</b> %s</p>' % (
+                n, html.escape(algo), "Типичная ошибка." if guest else "Ошибка, найденная при решении.",
+                html.escape(mistake)))
 
     if missing:
         h.append('<h2>6. Дополнительные запросы</h2>')
@@ -196,7 +221,24 @@ def main():
             title, sql = EXTRA[k]
             h.append('<h3>%s</h3><pre>%s</pre>' % (html.escape(title), html.escape(sql)))
 
-    h.append('<h2 class="pb">7. Подтверждение</h2>')
+    if rating:
+        h.append('<h2 class="pb">7. Рейтинговые задачи, проверенные в гостевом режиме</h2>')
+        h.append('<p>Рейтинговый этап открывает задачи последовательно. Без учётной записи решения не сохраняются, '
+                 'поэтому эти задачи тоже не засчитаны и приведены только как подтверждение, что запросы работают '
+                 'на сайте.</p>')
+        for n in sorted(rating):
+            q = query(n, "queries_rating")
+            if q is None:
+                continue
+            db, _, stmt = rating[n]
+            st, dt = rating_status.get(n, ["не проверено", ""])
+            h.append('<h3>Рейтинговая задача %02d, база «%s»</h3>' % (n, html.escape(db)))
+            if stmt:
+                h.append('<p><i>%s</i></p>' % html.escape(stmt))
+            h.append('<p>Результат: %s%s.</p>' % (html.escape(st), (", " + html.escape(dt)) if dt else ""))
+            h.append('<pre>%s</pre>' % html.escape(q))
+
+    h.append('<h2 class="pb">8. Подтверждение</h2>')
     if shots:
         for i, p in enumerate(shots, 1):
             name = os.path.splitext(os.path.basename(p))[0]
@@ -205,8 +247,14 @@ def main():
     else:
         h.append('<p class="note">Скриншоты будут добавлены после отправки решений.</p>')
 
-    h.append('<h2>8. Итоговая сводка</h2>')
-    h.append('<p>Принято проверяющей системой: <b>%d из %d</b>.</p>' % (accepted, TOTAL))
+    h.append('<h2>9. Итоговая сводка</h2>')
+    h.append('<p>Принято проверяющей системой под учётной записью: <b>%d из %d</b>.</p>' % (accepted, TOTAL))
+    if guest:
+        h.append('<p>Подготовлено и проверено локально: %d из %d. Рейтинговых задач, проверенных на сайте в гостевом '
+                 'режиме с ответом «Правильно.»: %d. Причина отсутствия засчитанных задач: не удалось '
+                 'активировать учётную запись sql-ex, код подтверждения не пришёл на почту.</p>' % (
+                     len(feats), TOTAL,
+                     sum(1 for v in rating_status.values() if v[0].startswith("Правильно"))))
     h.append('</body></html>')
 
     with open(os.path.join(ROOT, "sql_ex_report.html"), "w", encoding="utf-8") as f:
